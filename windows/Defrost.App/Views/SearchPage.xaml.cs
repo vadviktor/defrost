@@ -15,6 +15,7 @@ public sealed partial class SearchPage : Page
         InitializeComponent();
         Loaded += (_, _) =>
         {
+            ViewModel.RefreshIndexAgeDisplay();
             ViewModel.RunFuzzySearch();
             UpdateFilterPillLabels();
             SearchInputBox.Focus(FocusState.Programmatic);
@@ -60,8 +61,16 @@ public sealed partial class SearchPage : Page
 
     private async void OnIndexAllBucketsClick(object sender, RoutedEventArgs e)
     {
-        await ViewModel.IndexAllBucketsAsync();
-        UpdateFilterPillLabels();
+        ReindexButton.IsEnabled = false;
+        try
+        {
+            await ViewModel.IndexAllBucketsAsync();
+            UpdateFilterPillLabels();
+        }
+        finally
+        {
+            ReindexButton.IsEnabled = true;
+        }
     }
 
     private void OnResultSelectionChanged(object sender, SelectionChangedEventArgs e)

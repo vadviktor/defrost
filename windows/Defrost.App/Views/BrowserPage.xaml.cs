@@ -100,7 +100,16 @@ public sealed partial class BrowserPage : Page
 
     private async void OnOpenTransfersClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new TransfersDialog(ViewModel)
+        var dialog = new TransfersDialog(ViewModel, "All")
+        {
+            XamlRoot = XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+    private async void OnOpenGlacierRestoresClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new TransfersDialog(ViewModel, "Glacier")
         {
             XamlRoot = XamlRoot
         };

@@ -111,4 +111,76 @@ public static class FormattingHelpers
 
         return $"Est. ${usd.ToString("0.00", CultureInfo.InvariantCulture)}";
     }
+
+    public static string FormatAge(DateTimeOffset? timestampUtc, DateTimeOffset? nowUtc = null)
+    {
+        if (timestampUtc is null)
+        {
+            return "Never";
+        }
+
+        var elapsed = (nowUtc ?? DateTimeOffset.UtcNow) - timestampUtc.Value;
+        if (elapsed < TimeSpan.FromMinutes(1))
+        {
+            return "Just now";
+        }
+
+        if (elapsed.TotalHours < 1)
+        {
+            return $"{(int)elapsed.TotalMinutes}m ago";
+        }
+
+        if (elapsed.TotalDays < 1)
+        {
+            var hours = (int)elapsed.TotalHours;
+            var mins = elapsed.Minutes;
+            return mins > 0 ? $"{hours}h {mins}m ago" : $"{hours}h ago";
+        }
+
+        var days = (int)elapsed.TotalDays;
+        return days == 1 ? "1 day ago" : $"{days} days ago";
+    }
+
+    public static string FormatCountdown(DateTimeOffset targetUtc, DateTimeOffset? nowUtc = null)
+    {
+        var remaining = targetUtc - (nowUtc ?? DateTimeOffset.UtcNow);
+        if (remaining <= TimeSpan.Zero)
+        {
+            return "Completing soon";
+        }
+
+        if (remaining.TotalDays >= 1)
+        {
+            var days = (int)remaining.TotalDays;
+            var hours = remaining.Hours;
+            return hours > 0 ? $"~{days}d {hours}h" : $"~{days}d";
+        }
+
+        if (remaining.TotalHours >= 1)
+        {
+            var hours = (int)remaining.TotalHours;
+            var mins = remaining.Minutes;
+            return mins > 0 ? $"~{hours}h {mins}m" : $"~{hours}h";
+        }
+
+        return $"~{Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))}m";
+    }
+
+    public static string FormatExpectedAvailability(DateTimeOffset targetUtc, DateTimeOffset? nowLocal = null)
+    {
+        var localNow = nowLocal ?? DateTimeOffset.Now;
+        var localTarget = targetUtc.ToLocalTime();
+
+        if (localTarget.Date == localNow.Date)
+        {
+            return $"Today, {localTarget:HH:mm}";
+        }
+
+        if (localTarget.Date == localNow.Date.AddDays(1))
+        {
+            return $"Tomorrow, {localTarget:HH:mm}";
+        }
+
+        return localTarget.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+    }
 }

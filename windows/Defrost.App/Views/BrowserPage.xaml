@@ -301,10 +301,16 @@
             CornerRadius="8"
             Padding="12,8"
             Visibility="{x:Bind ViewModel.GlacierInfoBannerMessage, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <FontIcon Glyph="&#xE946;" FontSize="15" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" />
-                <TextBlock Text="{x:Bind ViewModel.GlacierInfoBannerMessage, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" VerticalAlignment="Center" />
-            </StackPanel>
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE9CA;" FontSize="15" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.GlacierInfoBannerMessage, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <HyperlinkButton Grid.Column="2" Content="View Restores" Padding="6,2" Click="OnOpenGlacierRestoresClick" />
+            </Grid>
         </Border>
 
         <!-- Row 4: Compact Transfer & Glacier Status Bar -->

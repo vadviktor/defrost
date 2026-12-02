@@ -4,13 +4,16 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Defrost.App.ViewModels"
+    xmlns:conv="using:Defrost.App.Converters"
     CloseButtonText="Done"
     DefaultButton="Close"
     CornerRadius="8">
 
     <ContentDialog.Resources>
-        <x:Double x:Key="ContentDialogMaxWidth">860</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">900</x:Double>
         <x:Double x:Key="ContentDialogMaxHeight">740</x:Double>
+        <conv:BadgeBackgroundConverter x:Key="BadgeBgConverter" />
+        <conv:BadgeForegroundConverter x:Key="BadgeFgConverter" />
     </ContentDialog.Resources>
 
     <ContentDialog.Title>
@@ -168,13 +171,13 @@
                         <StackPanel>
                             <Grid Background="{ThemeResource DefrostSurfaceLowBrush}" Padding="12,8" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="1.4*" />
-                                    <ColumnDefinition Width="1*" />
-                                    <ColumnDefinition Width="100" />
+                                    <ColumnDefinition Width="1.8*" />
+                                    <ColumnDefinition Width="1.5*" />
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="105" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Object Key" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
-                                <TextBlock Grid.Column="1" Text="Tier &amp; Retention" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                <TextBlock Grid.Column="1" Text="Tier &amp; Expected Availability" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
                                 <TextBlock Grid.Column="2" Text="Status" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
                                 <TextBlock Grid.Column="3" Text="Action" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
                             </Grid>
@@ -185,22 +188,29 @@
                                         <Border BorderBrush="{ThemeResource DefrostBorderBrush}" BorderThickness="0,1,0,0" Padding="12,10">
                                             <Grid ColumnSpacing="10">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="2*" />
-                                                    <ColumnDefinition Width="1.4*" />
-                                                    <ColumnDefinition Width="1*" />
-                                                    <ColumnDefinition Width="100" />
+                                                    <ColumnDefinition Width="1.8*" />
+                                                    <ColumnDefinition Width="1.5*" />
+                                                    <ColumnDefinition Width="1.2*" />
+                                                    <ColumnDefinition Width="105" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Spacing="2">
                                                     <TextBlock Text="{x:Bind FileName}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{x:Bind MetaSubtitle}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                                    <TextBlock Text="{x:Bind MetaSubtitle}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="1" Text="{x:Bind TierAndRetentionText}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DefrostOnSurfaceBrush}" />
-                                                <Border Grid.Column="2" Background="{ThemeResource DefrostWarningContainerBrush}" CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind StatusBadgeText, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" />
-                                                </Border>
-                                                <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind TierAndRetentionText}" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceBrush}" />
+                                                    <TextBlock Text="{x:Bind ExpectedAvailabilityText, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
+                                                    <Border Background="{x:Bind StatusBadgeKind, Mode=OneWay, Converter={StaticResource BadgeBgConverter}}" CornerRadius="4" Padding="8,3" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{x:Bind StatusBadgeText, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind StatusBadgeKind, Mode=OneWay, Converter={StaticResource BadgeFgConverter}}" />
+                                                    </Border>
+                                                    <TextBlock Text="{x:Bind LastCheckedText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
                                                     <Button Content="Download" Click="OnDownloadRestoredClick" Tag="{x:Bind}" Visibility="{x:Bind IsReady, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Padding="10,4" />
-                                                    <TextBlock Text="Polling" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" Visibility="{x:Bind IsRestoring, Mode=OneWay}" />
+                                                    <TextBlock Text="Polling" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" HorizontalAlignment="Right" Visibility="{x:Bind IsRestoring, Mode=OneWay}" />
+                                                    <Button Content="Remove" Click="OnRemoveRestoreClick" Tag="{x:Bind}" Padding="8,3" FontSize="11" />
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
@@ -208,7 +218,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock x:Name="EmptyGlacierText" Text="No active or recently completed Glacier restore jobs." Margin="12" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" Visibility="Collapsed" />
+                            <TextBlock x:Name="EmptyGlacierText" Text="No tracked Glacier restore jobs. Start a restore or run Reindex All Buckets to discover external restores." Margin="12" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" Visibility="Collapsed" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -219,9 +229,9 @@
         <Grid Grid.Row="2" Padding="0,4,0,0">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <FontIcon Glyph="&#xE72C;" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
-                <TextBlock Text="Auto-polling S3 RestoreObject status every 60s" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                <TextBlock x:Name="PollingFooterText" Text="Auto-polling S3 RestoreObject status every 60s" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
             </StackPanel>
-            <Button Content="Poll Now" HorizontalAlignment="Right" Click="OnPollNowClick" />
+            <Button x:Name="PollNowButton" Content="Poll Now" HorizontalAlignment="Right" Click="OnPollNowClick" />
         </Grid>
     </Grid>
 </ContentDialog>

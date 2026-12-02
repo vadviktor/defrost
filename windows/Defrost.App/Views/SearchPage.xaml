@@ -49,24 +49,39 @@
             </StackPanel>
         </Grid>
 
-        <!-- Search Input & Index Trigger -->
+        <!-- Search Input & Manual Reindex Trigger + Index Age -->
         <Grid Grid.Row="1" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <AutoSuggestBox
                 x:Name="SearchInputBox"
                 QueryIcon="Find"
-                PlaceholderText="Fuzzy search across buckets (e.g. 26q4/cam)..."
+                PlaceholderText="Fuzzy search across locally indexed buckets (e.g. 26q4/cam)..."
                 Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay}"
                 TextChanged="OnSearchTextChanged" />
 
-            <Button Grid.Column="1" Click="OnIndexAllBucketsClick" Style="{StaticResource AccentButtonStyle}">
+            <Border
+                Grid.Column="1"
+                Background="{ThemeResource DefrostSurfaceMidBrush}"
+                BorderBrush="{ThemeResource DefrostBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="10,6"
+                VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE823;" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.IndexAgeLabel, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                </StackPanel>
+            </Border>
+
+            <Button Grid.Column="2" x:Name="ReindexButton" Click="OnIndexAllBucketsClick" Style="{StaticResource AccentButtonStyle}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                    <TextBlock Text="Index All Buckets" />
+                    <TextBlock Text="Reindex All Buckets" />
                 </StackPanel>
             </Button>
         </Grid>

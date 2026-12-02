@@ -135,4 +135,19 @@ public static class RestoreTierPolicy
         GlacierRestoreTier.Bulk => "Bulk",
         _ => "Standard"
     };
+
+    /// <summary>
+    /// Returns the upper-bound AWS retrieval SLA window for estimating when a restored
+    /// copy will become available.
+    /// </summary>
+    public static TimeSpan EstimateRestoreDuration(S3StorageClass storageClass, GlacierRestoreTier tier) =>
+        (storageClass, tier) switch
+        {
+            (S3StorageClass.DeepArchive, GlacierRestoreTier.Standard) => TimeSpan.FromHours(12),
+            (S3StorageClass.DeepArchive, GlacierRestoreTier.Bulk) => TimeSpan.FromHours(48),
+            (S3StorageClass.Glacier, GlacierRestoreTier.Expedited) => TimeSpan.FromMinutes(5),
+            (S3StorageClass.Glacier, GlacierRestoreTier.Standard) => TimeSpan.FromHours(5),
+            (S3StorageClass.Glacier, GlacierRestoreTier.Bulk) => TimeSpan.FromHours(12),
+            _ => TimeSpan.FromHours(12)
+        };
 }

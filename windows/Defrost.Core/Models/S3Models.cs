@@ -83,9 +83,14 @@ public sealed class GlacierRestoreJob
     public required int RetentionDays { get; init; }
     public RestoreInfo RestoreInfo { get; set; } = new(RestoreState.Restoring);
     public DateTimeOffset RequestedAtUtc { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ExpectedReadyAtUtc { get; set; }
     public DateTimeOffset? LastPolledAtUtc { get; set; }
+    public bool IsTierEstimated { get; set; }
 
     public string S3Uri => $"s3://{BucketName}/{ObjectKey}";
+
+    public DateTimeOffset GetEffectiveExpectedReadyUtc() =>
+        ExpectedReadyAtUtc ?? RequestedAtUtc + RestoreTierPolicy.EstimateRestoreDuration(StorageClass, Tier);
 }
 
 public enum AwsAuthSource

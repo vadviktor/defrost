@@ -88,6 +88,10 @@
                                 <TextBlock Text="Objects" FontSize="11" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
                                 <TextBlock Text="{x:Bind ViewModel.BucketObjectsLabel, Mode=OneWay}" HorizontalAlignment="Right" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" />
                             </Grid>
+                            <Grid>
+                                <TextBlock Text="Local Index" FontSize="11" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                <TextBlock Text="{x:Bind ViewModel.IndexSidebarAgeText, Mode=OneWay}" HorizontalAlignment="Right" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 

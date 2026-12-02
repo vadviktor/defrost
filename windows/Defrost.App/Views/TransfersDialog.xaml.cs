@@ -12,10 +12,16 @@ public sealed partial class TransfersDialog : ContentDialog
     private readonly MainViewModel _vm;
     private string _activeFilter = "All";
 
-    public TransfersDialog(MainViewModel viewModel)
+    public TransfersDialog(MainViewModel viewModel, string initialFilter = "All")
     {
         InitializeComponent();
         _vm = viewModel;
+        _activeFilter = initialFilter;
+        FilterAllButton.IsChecked = _activeFilter == "All";
+        FilterUploadsButton.IsChecked = _activeFilter == "Uploads";
+        FilterDownloadsButton.IsChecked = _activeFilter == "Downloads";
+        FilterGlacierButton.IsChecked = _activeFilter == "Glacier";
+        _vm.RefreshIndexAgeDisplay();
         RefreshView();
     }
 
@@ -50,6 +56,7 @@ public sealed partial class TransfersDialog : ContentDialog
         var restoringCount = glacier.Count(g => g.IsRestoring);
         var readyCount = glacier.Count(g => g.IsReady);
         GlacierSummaryText.Text = $"{restoringCount} restoring · {readyCount} ready to download";
+        PollingFooterText.Text = _vm.LastRestorePollLabel;
 
         CancelAllButton.IsEnabled = _vm.Transfers.Any(t => t.IsActive);
 
@@ -88,8 +95,25 @@ public sealed partial class TransfersDialog : ContentDialog
 
     private async void OnPollNowClick(object sender, RoutedEventArgs e)
     {
-        await _vm.PollActiveGlacierRestoresAsync();
-        RefreshView();
+        PollNowButton.IsEnabled = false;
+        try
+        {
+            await _vm.PollTrackedGlacierRestoresAsync();
+            RefreshView();
+        }
+        finally
+        {
+            PollNowButton.IsEnabled = true;
+        }
+    }
+
+    private void OnRemoveRestoreClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is GlacierRestoreRowVm row)
+        {
+            _vm.RemoveGlacierRestore(row);
+            RefreshView();
+        }
     }
 
     private void OnDownloadRestoredClick(object sender, RoutedEventArgs e)

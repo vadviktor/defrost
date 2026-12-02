@@ -19,11 +19,12 @@ public partial class App : Application
     {
         var profileDiscovery = new AwsProfileDiscoveryService();
         var vault = new DpapiCredentialVaultService();
+        var indexStore = new LocalIndexStoreService();
         var s3Service = new AwsS3ClientService();
         var localFs = new LocalFileSystemService();
         var fuzzySearch = new FuzzySearchEngine();
 
-        ViewModel = new MainViewModel(profileDiscovery, vault, s3Service, localFs, fuzzySearch);
+        ViewModel = new MainViewModel(profileDiscovery, vault, indexStore, s3Service, localFs, fuzzySearch);
 
         var window = new MainWindow(ViewModel);
         MainAppWindow = window;

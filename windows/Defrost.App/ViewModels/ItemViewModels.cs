@@ -190,7 +190,7 @@ public sealed partial class GlacierRestoreRowVm : ObservableObject
     public string FileName => Model.FileName;
     public string BucketName => Model.BucketName;
     public string ObjectKey => Model.ObjectKey;
-    public string MetaSubtitle => $"{FormattingHelpers.FormatBytes(Model.SizeBytes)} · {Model.StorageClass.ToAwsCode()}";
+    public string MetaSubtitle => $"{Model.BucketName} · {FormattingHelpers.FormatBytes(Model.SizeBytes)} · {Model.StorageClass.ToAwsCode()}";
 
     public string TierAndRetentionText
     {
@@ -205,12 +205,22 @@ public sealed partial class GlacierRestoreRowVm : ObservableObject
                 (S3StorageClass.Glacier, GlacierRestoreTier.Bulk) => "5–12h",
                 _ => ""
             };
-            return $"{Model.Tier} ({window}) · {Model.RetentionDays}d copy";
+            var tierLabel = Model.IsTierEstimated ? $"{Model.Tier} (est. {window})" : $"{Model.Tier} ({window})";
+            return $"{tierLabel} · {Model.RetentionDays}d copy";
         }
     }
 
     [ObservableProperty]
     public partial string StatusBadgeText { get; set; } = "Restoring";
+
+    [ObservableProperty]
+    public partial StatusBadgeKind StatusBadgeKind { get; set; } = StatusBadgeKind.Restoring;
+
+    [ObservableProperty]
+    public partial string ExpectedAvailabilityText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LastCheckedText { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool IsReady { get; set; }
@@ -226,22 +236,37 @@ public sealed partial class GlacierRestoreRowVm : ObservableObject
 
     public void SyncFromModel()
     {
+        var nowUtc = DateTimeOffset.UtcNow;
         IsReady = Model.RestoreInfo.State == RestoreState.Ready;
         IsRestoring = Model.RestoreInfo.State == RestoreState.Restoring;
 
         if (IsReady)
         {
-            var rem = Model.RestoreInfo.FormatRemainingWindow();
+            var rem = Model.RestoreInfo.FormatRemainingWindow(nowUtc);
             StatusBadgeText = string.IsNullOrEmpty(rem) ? "Ready" : $"Ready ({rem})";
+            StatusBadgeKind = StatusBadgeKind.Ready;
+            ExpectedAvailabilityText = Model.RestoreInfo.ExpiryDateUtc is DateTimeOffset exp
+                ? $"Available until {FormattingHelpers.FormatExpectedAvailability(exp)}"
+                : "Ready to download";
         }
         else if (IsRestoring)
         {
-            StatusBadgeText = "Restoring";
+            var expectedUtc = Model.GetEffectiveExpectedReadyUtc();
+            var countdown = FormattingHelpers.FormatCountdown(expectedUtc, nowUtc);
+            StatusBadgeText = $"Restoring · {countdown}";
+            StatusBadgeKind = StatusBadgeKind.Restoring;
+            ExpectedAvailabilityText = $"Expected ~{FormattingHelpers.FormatExpectedAvailability(expectedUtc)}";
         }
         else
         {
-            StatusBadgeText = Model.StorageClass.ToAwsCode();
+            StatusBadgeText = "Expired";
+            StatusBadgeKind = StatusBadgeKind.Glacier;
+            ExpectedAvailabilityText = "Temporary copy expired — restore again to download";
         }
+
+        LastCheckedText = Model.LastPolledAtUtc is DateTimeOffset polled
+            ? $"Checked {FormattingHelpers.FormatAge(polled, nowUtc)}"
+            : $"Requested {FormattingHelpers.FormatAge(Model.RequestedAtUtc, nowUtc)}";
     }
 }
 

@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
         ViewModel.Buckets.CollectionChanged += OnSidebarSourceChanged;
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(MainViewModel.ActiveGlacierRestoreCount) or nameof(MainViewModel.ActiveTransferCount))
+            if (args.PropertyName is nameof(MainViewModel.TrackedGlacierCount) or nameof(MainViewModel.ActiveTransferCount))
             {
                 UpdateActivityBadges();
             }
@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window
         MainNavView.MenuItems.Add(new NavigationViewItem
         {
             Content = "Glacier Restores",
-            Tag = "transfers",
+            Tag = "glacier",
             Icon = new FontIcon { Glyph = "\uE9CA" },
             InfoBadge = _glacierBadge
         });
@@ -154,8 +154,8 @@ public sealed partial class MainWindow : Window
 
     private void UpdateActivityBadges()
     {
-        _glacierBadge.Value = ViewModel.ActiveGlacierRestoreCount;
-        _glacierBadge.Visibility = ViewModel.ActiveGlacierRestoreCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _glacierBadge.Value = ViewModel.TrackedGlacierCount;
+        _glacierBadge.Visibility = ViewModel.TrackedGlacierCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         _transferBadge.Value = ViewModel.ActiveTransferCount;
         _transferBadge.Visibility = ViewModel.ActiveTransferCount > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -173,8 +173,11 @@ public sealed partial class MainWindow : Window
                 case "settings":
                     NavigateToSettings();
                     break;
+                case "glacier":
+                    await OpenTransfersModalAsync("Glacier");
+                    break;
                 case "transfers":
-                    await OpenTransfersModalAsync();
+                    await OpenTransfersModalAsync("All");
                     break;
             }
 
@@ -217,9 +220,9 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenTransfersModalAsync()
+    private async Task OpenTransfersModalAsync(string initialFilter = "All")
     {
-        var dialog = new TransfersDialog(ViewModel)
+        var dialog = new TransfersDialog(ViewModel, initialFilter)
         {
             XamlRoot = RootGrid.XamlRoot
         };

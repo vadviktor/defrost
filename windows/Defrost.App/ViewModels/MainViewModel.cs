@@ -10,6 +10,7 @@ public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IAwsProfileDiscoveryService _profileDiscovery;
     private readonly ICredentialVaultService _vault;
+    private readonly ILocalIndexStoreService _indexStore;
     private readonly IS3ClientService _s3Service;
     private readonly LocalFileSystemService _localFs;
     private readonly FuzzySearchEngine _fuzzySearch;
@@ -94,6 +95,12 @@ public sealed partial class MainViewModel : ObservableObject
     public partial int ActiveGlacierRestoreCount { get; set; }
 
     [ObservableProperty]
+    public partial int ReadyGlacierRestoreCount { get; set; }
+
+    [ObservableProperty]
+    public partial int TrackedGlacierCount { get; set; }
+
+    [ObservableProperty]
     public partial int TotalActivityBadgeCount { get; set; }
 
     [ObservableProperty]
@@ -101,6 +108,21 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string FooterTransferSummary { get; set; } = "Idle · No active transfers";
+
+    [ObservableProperty]
+    public partial DateTimeOffset? LastIndexedAtUtc { get; set; }
+
+    [ObservableProperty]
+    public partial string IndexAgeLabel { get; set; } = "Not indexed yet";
+
+    [ObservableProperty]
+    public partial string IndexSidebarAgeText { get; set; } = "Not indexed";
+
+    [ObservableProperty]
+    public partial DateTimeOffset? LastRestorePollUtc { get; set; }
+
+    [ObservableProperty]
+    public partial string LastRestorePollLabel { get; set; } = "Auto-polling S3 RestoreObject status every 60s";
 
     // Search state
     [ObservableProperty]
@@ -128,7 +150,7 @@ public sealed partial class MainViewModel : ObservableObject
     public partial int StandardMatchesCount { get; set; }
 
     [ObservableProperty]
-    public partial string SearchMatchSummary { get; set; } = "Index your buckets to search across keys and filenames.";
+    public partial string SearchMatchSummary { get; set; } = "Click Reindex All Buckets to build your local search index.";
 
     [ObservableProperty]
     public partial bool IsIndexing { get; set; }
@@ -148,12 +170,14 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel(
         IAwsProfileDiscoveryService profileDiscovery,
         ICredentialVaultService vault,
+        ILocalIndexStoreService indexStore,
         IS3ClientService s3Service,
         LocalFileSystemService localFs,
         FuzzySearchEngine fuzzySearch)
     {
         _profileDiscovery = profileDiscovery;
         _vault = vault;
+        _indexStore = indexStore;
         _s3Service = s3Service;
         _localFs = localFs;
         _fuzzySearch = fuzzySearch;
@@ -163,6 +187,9 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateActiveProfileBadge();
         ReloadDiscoveredProfiles();
         LocalDirectory = _localFs.GetDefaultDirectory();
+
+        // Immediately hydrate persisted index and Glacier restore state before any network call
+        HydrateFromLocalCache();
     }
 
     public void AttachDispatcher(DispatcherQueue dispatcherQueue)
@@ -172,15 +199,115 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _glacierPollTimer = dispatcherQueue.CreateTimer();
             _glacierPollTimer.Interval = TimeSpan.FromSeconds(60);
-            _glacierPollTimer.Tick += async (_, _) => await PollActiveGlacierRestoresAsync();
+            _glacierPollTimer.Tick += async (_, _) =>
+            {
+                RefreshIndexAgeDisplay();
+                await PollTrackedGlacierRestoresAsync();
+            };
             _glacierPollTimer.Start();
         }
     }
 
+    /// <summary>
+    /// Startup routine: uses the locally persisted index without reindexing all buckets,
+    /// refreshes local files and active bucket view, and immediately polls S3 HeadObject
+    /// for all tracked Glacier restorations so statuses are up-to-date right after launch.
+    /// </summary>
     public async Task InitializeAsync()
     {
         await LoadLocalDirectoryAsync(LocalDirectory);
         await LoadBucketsAsync();
+        await PollTrackedGlacierRestoresAsync();
+    }
+
+    public void HydrateFromLocalCache()
+    {
+        var profileKey = _indexStore.GetProfileKey(Config);
+        var state = _indexStore.Load(profileKey);
+
+        Buckets.Clear();
+        foreach (var bucket in state.Buckets)
+        {
+            Buckets.Add(bucket);
+        }
+
+        _indexedObjects.Clear();
+        _indexedObjects.AddRange(state.IndexedObjects);
+        IndexedObjectCount = _indexedObjects.Count;
+        IndexedBucketCount = _indexedObjects
+            .Select(o => o.BucketName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
+        if (IndexedBucketCount == 0 && state.LastIndexedAtUtc is not null)
+        {
+            IndexedBucketCount = Buckets.Count;
+        }
+
+        LastIndexedAtUtc = state.LastIndexedAtUtc;
+
+        GlacierRestores.Clear();
+        foreach (var job in state.GlacierRestores.OrderByDescending(j => j.RequestedAtUtc))
+        {
+            GlacierRestores.Add(new GlacierRestoreRowVm(job));
+        }
+
+        RefreshIndexAgeDisplay();
+        RefreshActivityCounters();
+        RefreshGlacierInfoBanner();
+        RunFuzzySearch();
+    }
+
+    public void SaveLocalCache()
+    {
+        var state = new LocalProfileCacheState
+        {
+            ProfileKey = _indexStore.GetProfileKey(Config),
+            LastIndexedAtUtc = LastIndexedAtUtc,
+            Buckets = Buckets.ToList(),
+            IndexedObjects = _indexedObjects.ToList(),
+            GlacierRestores = GlacierRestores.Select(r => r.Model).ToList()
+        };
+
+        try
+        {
+            _indexStore.Save(state);
+        }
+        catch
+        {
+            // Avoid interrupting UI workflows if disk cache write fails
+        }
+    }
+
+    public void RefreshIndexAgeDisplay()
+    {
+        if (LastIndexedAtUtc is null)
+        {
+            IndexAgeLabel = "Not indexed yet";
+            IndexSidebarAgeText = "Not indexed";
+        }
+        else
+        {
+            var age = FormattingHelpers.FormatAge(LastIndexedAtUtc);
+            IndexAgeLabel = $"Indexed {age} · {IndexedBucketCount} bucket(s) · {IndexedObjectCount:N0} objects";
+            IndexSidebarAgeText = age;
+        }
+
+        foreach (var row in GlacierRestores)
+        {
+            row.SyncFromModel();
+        }
+
+        if (LastRestorePollUtc is DateTimeOffset polled)
+        {
+            LastRestorePollLabel = $"Auto-polling every 60s · Last checked {FormattingHelpers.FormatAge(polled)}";
+        }
+        else
+        {
+            LastRestorePollLabel = "Auto-polling S3 RestoreObject status every 60s";
+        }
+
+        RefreshGlacierInfoBanner();
     }
 
     public void ToggleTheme()
@@ -222,7 +349,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         _vault.Save(Config);
         UpdateActiveProfileBadge();
+        SelectedBucket = null;
+        HydrateFromLocalCache();
         await LoadBucketsAsync();
+        await PollTrackedGlacierRestoresAsync();
     }
 
     public async Task<CredentialTestResult> TestCredentialsAsync(AwsProfileConfig candidate)
@@ -250,7 +380,10 @@ public sealed partial class MainViewModel : ObservableObject
         Config.PreferDarkTheme = IsDarkTheme;
         _vault.Save(Config);
         UpdateActiveProfileBadge();
+        SelectedBucket = null;
+        HydrateFromLocalCache();
         await LoadBucketsAsync();
+        await PollTrackedGlacierRestoresAsync();
     }
 
     public async Task LoadLocalDirectoryAsync(string path)
@@ -305,6 +438,8 @@ public sealed partial class MainViewModel : ObservableObject
                 Buckets.Add(bucket);
             }
 
+            SaveLocalCache();
+
             if (Buckets.Count > 0)
             {
                 var nextBucket = SelectedBucket is not null
@@ -325,7 +460,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             ErrorBannerMessage = $"Unable to connect to AWS S3: {ex.Message} Open Settings to select an AWS CLI profile or enter credentials.";
-            S3Summary = "Not connected";
+            S3Summary = Buckets.Count > 0 ? "Offline (showing cached buckets)" : "Not connected";
         }
         finally
         {
@@ -358,7 +493,7 @@ public sealed partial class MainViewModel : ObservableObject
             S3Objects.Clear();
             long totalBytes = 0;
             var fileCount = 0;
-            S3ObjectItem? firstRestoring = null;
+            var restoresChanged = false;
 
             foreach (var obj in objects)
             {
@@ -367,25 +502,30 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     fileCount++;
                     totalBytes += obj.SizeBytes;
-                    if (obj.RestoreInfo.State == RestoreState.Restoring)
+                    if (obj.StorageClass.RequiresRestore() &&
+                        obj.RestoreInfo.State is RestoreState.Restoring or RestoreState.Ready)
                     {
-                        firstRestoring ??= obj;
                         TrackDiscoveredRestore(obj);
+                        restoresChanged = true;
                     }
-                    else if (obj.RestoreInfo.State == RestoreState.Ready && obj.StorageClass.RequiresRestore())
+                    else if (obj.StorageClass.RequiresRestore() && obj.RestoreInfo.State == RestoreState.Frozen)
                     {
-                        TrackDiscoveredRestore(obj);
+                        // Keep index in sync if a tracked restore expired
+                        SyncIndexedObjectRestore(obj.BucketName, obj.Key, obj.RestoreInfo);
                     }
                 }
+            }
+
+            if (restoresChanged)
+            {
+                SaveLocalCache();
             }
 
             RebuildS3Breadcrumbs();
             S3Summary = $"{fileCount} objects · {FormattingHelpers.FormatBytes(totalBytes)}";
             BucketObjectsLabel = $"{fileCount:N0} · {FormattingHelpers.FormatBytes(totalBytes)}";
-            GlacierInfoBannerMessage = firstRestoring is not null
-                ? $"Deep Glacier restore in progress for {firstRestoring.DisplayName} ({firstRestoring.StorageClass.ToAwsCode()}). Auto-polling status every 60s."
-                : null;
             RefreshActivityCounters();
+            RefreshGlacierInfoBanner();
         }
         catch (Exception ex)
         {
@@ -515,37 +655,56 @@ public sealed partial class MainViewModel : ObservableObject
     {
         await _s3Service.StartRestoreAsync(Config, obj.BucketName, obj.Key, obj.StorageClass, tier, retentionDays);
 
+        var requestedAt = DateTimeOffset.UtcNow;
+        var expectedReadyAt = requestedAt + RestoreTierPolicy.EstimateRestoreDuration(obj.StorageClass, tier);
+        var restoreInfo = new RestoreInfo(RestoreState.Restoring, null, "ongoing-request=\"true\"");
+
         var existing = GlacierRestores.FirstOrDefault(r => r.BucketName == obj.BucketName && r.ObjectKey == obj.Key);
-        if (existing is null)
+        if (existing is not null)
         {
-            var job = new GlacierRestoreJob
-            {
-                BucketName = obj.BucketName,
-                ObjectKey = obj.Key,
-                FileName = obj.DisplayName,
-                SizeBytes = obj.SizeBytes,
-                StorageClass = obj.StorageClass,
-                Tier = tier,
-                RetentionDays = retentionDays,
-                RestoreInfo = new RestoreInfo(RestoreState.Restoring)
-            };
-            GlacierRestores.Insert(0, new GlacierRestoreRowVm(job));
+            GlacierRestores.Remove(existing);
         }
 
-        GlacierInfoBannerMessage = $"Deep Glacier restore started for {obj.DisplayName} ({tier} tier, {retentionDays}d retention).";
+        var job = new GlacierRestoreJob
+        {
+            BucketName = obj.BucketName,
+            ObjectKey = obj.Key,
+            FileName = obj.DisplayName,
+            SizeBytes = obj.SizeBytes,
+            StorageClass = obj.StorageClass,
+            Tier = tier,
+            RetentionDays = retentionDays,
+            RestoreInfo = restoreInfo,
+            RequestedAtUtc = requestedAt,
+            ExpectedReadyAtUtc = expectedReadyAt,
+            LastPolledAtUtc = requestedAt,
+            IsTierEstimated = false
+        };
+
+        GlacierRestores.Insert(0, new GlacierRestoreRowVm(job));
+        SyncIndexedObjectRestore(obj.BucketName, obj.Key, restoreInfo);
+        SaveLocalCache();
+
         RefreshActivityCounters();
+        RefreshGlacierInfoBanner();
+        RunFuzzySearch();
         await RefreshCurrentBucketAsync();
     }
 
-    public async Task PollActiveGlacierRestoresAsync()
+    /// <summary>
+    /// Polls live HeadObject status for every tracked Glacier restore job (both Restoring and Ready)
+    /// so completion times, expiry dates, and expired copies stay accurate across restarts.
+    /// </summary>
+    public async Task PollTrackedGlacierRestoresAsync()
     {
-        var restoring = GlacierRestores.Where(r => r.IsRestoring).ToList();
-        if (restoring.Count == 0)
+        var tracked = GlacierRestores.ToList();
+        if (tracked.Count == 0)
         {
             return;
         }
 
-        foreach (var row in restoring)
+        var polledAny = false;
+        foreach (var row in tracked)
         {
             try
             {
@@ -557,14 +716,35 @@ public sealed partial class MainViewModel : ObservableObject
                 row.Model.RestoreInfo = updated;
                 row.Model.LastPolledAtUtc = DateTimeOffset.UtcNow;
                 row.SyncFromModel();
+                SyncIndexedObjectRestore(row.BucketName, row.ObjectKey, updated);
+                polledAny = true;
             }
             catch
             {
-                // Ignore transient poll errors; next 60s tick retries
+                // Keep cached state if offline or transient error; next poll retries
+                row.SyncFromModel();
             }
         }
 
+        if (polledAny)
+        {
+            LastRestorePollUtc = DateTimeOffset.UtcNow;
+            SaveLocalCache();
+            RunFuzzySearch();
+        }
+
+        RefreshIndexAgeDisplay();
         RefreshActivityCounters();
+    }
+
+    public void RemoveGlacierRestore(GlacierRestoreRowVm row)
+    {
+        if (GlacierRestores.Remove(row))
+        {
+            SaveLocalCache();
+            RefreshActivityCounters();
+            RefreshGlacierInfoBanner();
+        }
     }
 
     public void CancelTransfer(TransferJobRowVm row)
@@ -585,6 +765,10 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshActivityCounters();
     }
 
+    /// <summary>
+    /// Manually reindexes all S3 buckets, updates the persisted local cache and index timestamp,
+    /// and discovers any ongoing or completed Glacier restores across all buckets.
+    /// </summary>
     public async Task IndexAllBucketsAsync()
     {
         if (Buckets.Count == 0)
@@ -593,7 +777,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         IsIndexing = true;
-        SearchMatchSummary = "Indexing objects across S3 buckets...";
+        SearchMatchSummary = "Reindexing objects across all S3 buckets...";
         try
         {
             _indexedObjects.Clear();
@@ -602,9 +786,18 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 try
                 {
-                    var items = await _s3Service.ListAllObjectsInBucketAsync(Config, bucket.Name, maxObjects: 1500);
+                    var items = await _s3Service.ListAllObjectsInBucketAsync(Config, bucket.Name, maxObjects: 2000);
                     _indexedObjects.AddRange(items);
                     bucketsIndexed++;
+
+                    foreach (var obj in items)
+                    {
+                        if (obj.StorageClass.RequiresRestore() &&
+                            obj.RestoreInfo.State is RestoreState.Restoring or RestoreState.Ready)
+                        {
+                            TrackDiscoveredRestore(obj);
+                        }
+                    }
                 }
                 catch
                 {
@@ -614,6 +807,11 @@ public sealed partial class MainViewModel : ObservableObject
 
             IndexedBucketCount = bucketsIndexed;
             IndexedObjectCount = _indexedObjects.Count;
+            LastIndexedAtUtc = DateTimeOffset.UtcNow;
+
+            SaveLocalCache();
+            RefreshIndexAgeDisplay();
+            RefreshActivityCounters();
             RunFuzzySearch();
         }
         finally
@@ -624,7 +822,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void RunFuzzySearch()
     {
-        // Always include currently browsed S3 objects if index hasn't been populated yet
         IEnumerable<S3ObjectItem> corpus = _indexedObjects.Count > 0
             ? _indexedObjects
             : S3Objects.Select(o => o.Model).Where(m => !m.IsPrefix);
@@ -645,9 +842,20 @@ public sealed partial class MainViewModel : ObservableObject
             SearchResults.Add(new SearchResultRowVm(match));
         }
 
-        SearchMatchSummary = string.IsNullOrWhiteSpace(SearchQuery)
-            ? $"{visible.Count:N0} objects indexed across {Math.Max(1, IndexedBucketCount)} bucket(s)"
-            : $"{visible.Count:N0} matches for \"{SearchQuery.Trim()}\"";
+        if (_indexedObjects.Count == 0 && LastIndexedAtUtc is null)
+        {
+            SearchMatchSummary = visible.Count == 0
+                ? "No local index yet — click Reindex All Buckets to index your buckets."
+                : $"{visible.Count:N0} objects in current bucket (click Reindex All Buckets to index all buckets)";
+        }
+        else if (string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            SearchMatchSummary = $"{visible.Count:N0} objects indexed across {Math.Max(1, IndexedBucketCount)} bucket(s)";
+        }
+        else
+        {
+            SearchMatchSummary = $"{visible.Count:N0} matches for \"{SearchQuery.Trim()}\"";
+        }
     }
 
     private void TrackDiscoveredRestore(S3ObjectItem obj)
@@ -656,10 +864,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (existing is not null)
         {
             existing.Model.RestoreInfo = obj.RestoreInfo;
+            existing.Model.LastPolledAtUtc = DateTimeOffset.UtcNow;
             existing.SyncFromModel();
+            SyncIndexedObjectRestore(obj.BucketName, obj.Key, obj.RestoreInfo);
             return;
         }
 
+        var now = DateTimeOffset.UtcNow;
+        var defaultTier = GlacierRestoreTier.Standard;
         var job = new GlacierRestoreJob
         {
             BucketName = obj.BucketName,
@@ -667,11 +879,31 @@ public sealed partial class MainViewModel : ObservableObject
             FileName = obj.DisplayName,
             SizeBytes = obj.SizeBytes,
             StorageClass = obj.StorageClass,
-            Tier = GlacierRestoreTier.Standard,
+            Tier = defaultTier,
             RetentionDays = 7,
-            RestoreInfo = obj.RestoreInfo
+            RestoreInfo = obj.RestoreInfo,
+            RequestedAtUtc = now,
+            ExpectedReadyAtUtc = obj.RestoreInfo.State == RestoreState.Restoring
+                ? now + RestoreTierPolicy.EstimateRestoreDuration(obj.StorageClass, defaultTier)
+                : null,
+            LastPolledAtUtc = now,
+            IsTierEstimated = true
         };
-        GlacierRestores.Add(new GlacierRestoreRowVm(job));
+        GlacierRestores.Insert(0, new GlacierRestoreRowVm(job));
+        SyncIndexedObjectRestore(obj.BucketName, obj.Key, obj.RestoreInfo);
+    }
+
+    private void SyncIndexedObjectRestore(string bucketName, string key, RestoreInfo restoreInfo)
+    {
+        for (var i = 0; i < _indexedObjects.Count; i++)
+        {
+            if (string.Equals(_indexedObjects[i].BucketName, bucketName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(_indexedObjects[i].Key, key, StringComparison.Ordinal))
+            {
+                _indexedObjects[i] = _indexedObjects[i] with { RestoreInfo = restoreInfo };
+                break;
+            }
+        }
     }
 
     private void RebuildS3Breadcrumbs()
@@ -696,24 +928,65 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    private void RefreshGlacierInfoBanner()
+    {
+        var restoring = GlacierRestores.Where(g => g.IsRestoring).ToList();
+        var ready = GlacierRestores.Where(g => g.IsReady).ToList();
+
+        if (restoring.Count > 0)
+        {
+            var first = restoring[0];
+            var readySuffix = ready.Count > 0 ? $" · {ready.Count} ready to download" : string.Empty;
+            GlacierInfoBannerMessage = restoring.Count == 1
+                ? $"Glacier restore in progress for {first.FileName} ({first.ExpectedAvailabilityText}){readySuffix}"
+                : $"{restoring.Count} Glacier restores in progress — next: {first.FileName} ({first.ExpectedAvailabilityText}){readySuffix}";
+        }
+        else if (ready.Count > 0)
+        {
+            var first = ready[0];
+            GlacierInfoBannerMessage = ready.Count == 1
+                ? $"Restored file ready to download: {first.FileName} ({first.ExpectedAvailabilityText})"
+                : $"{ready.Count} restored Glacier files ready to download — {first.FileName} ({first.ExpectedAvailabilityText})";
+        }
+        else
+        {
+            GlacierInfoBannerMessage = null;
+        }
+    }
+
     private void RefreshActivityCounters()
     {
         var activeTransfers = Transfers.Where(t => t.IsActive).ToList();
         ActiveTransferCount = activeTransfers.Count;
         ActiveGlacierRestoreCount = GlacierRestores.Count(g => g.IsRestoring);
-        TotalActivityBadgeCount = ActiveTransferCount + GlacierRestores.Count;
+        ReadyGlacierRestoreCount = GlacierRestores.Count(g => g.IsReady);
+        TrackedGlacierCount = ActiveGlacierRestoreCount + ReadyGlacierRestoreCount;
+        TotalActivityBadgeCount = ActiveTransferCount + TrackedGlacierCount;
 
         var totalSpeed = activeTransfers.Sum(t => t.Model.SpeedBytesPerSecond);
         AggregateSpeedText = FormattingHelpers.FormatSpeed(totalSpeed);
 
-        if (ActiveTransferCount == 0 && ActiveGlacierRestoreCount == 0)
+        if (ActiveTransferCount == 0 && ActiveGlacierRestoreCount == 0 && ReadyGlacierRestoreCount == 0)
         {
             FooterTransferSummary = "Idle · Ready for uploads, downloads, and Glacier restores";
         }
         else
         {
-            FooterTransferSummary =
-                $"{ActiveTransferCount} active transfer(s) · {AggregateSpeedText} · {ActiveGlacierRestoreCount} Glacier restore(s) active";
+            var parts = new List<string>();
+            if (ActiveTransferCount > 0)
+            {
+                parts.Add($"{ActiveTransferCount} active transfer(s) · {AggregateSpeedText}");
+            }
+            if (ActiveGlacierRestoreCount > 0)
+            {
+                parts.Add($"{ActiveGlacierRestoreCount} restoring");
+            }
+            if (ReadyGlacierRestoreCount > 0)
+            {
+                parts.Add($"{ReadyGlacierRestoreCount} ready to download");
+            }
+
+            FooterTransferSummary = string.Join(" · ", parts);
         }
     }
 

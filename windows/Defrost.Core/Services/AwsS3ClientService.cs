@@ -256,6 +256,44 @@ public sealed class AwsS3ClientService : IS3ClientService
         }
         while (response.IsTruncated == true && results.Count < maxObjects);
 
+        // Enrich archived objects with HeadObject so restores started outside Defrost are also discovered
+        var archivedIndices = new List<int>();
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (results[i].StorageClass.RequiresRestore())
+            {
+                archivedIndices.Add(i);
+            }
+        }
+
+        if (archivedIndices.Count > 0)
+        {
+            using var gate = new SemaphoreSlim(8);
+            var tasks = archivedIndices.Take(200).Select(async idx =>
+            {
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    var item = results[idx];
+                    var head = await client.GetObjectMetadataAsync(
+                        new GetObjectMetadataRequest { BucketName = bucketName, Key = item.Key },
+                        cancellationToken);
+                    var restoreHeader = BuildRestoreHeaderFromMetadata(head);
+                    results[idx] = item with { RestoreInfo = RestoreHeaderParser.Parse(item.StorageClass, restoreHeader) };
+                }
+                catch
+                {
+                    // Keep Frozen if HeadObject is denied or fails
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            await Task.WhenAll(tasks);
+        }
+
         return results;
     }
 
