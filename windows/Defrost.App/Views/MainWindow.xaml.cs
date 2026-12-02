@@ -66,6 +66,12 @@ public sealed partial class MainWindow : Window
         var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Resize(new SizeInt32(1340, 880));
+
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Defrost.ico");
+        if (File.Exists(iconPath))
+        {
+            appWindow.SetIcon(iconPath);
+        }
     }
 
     private void ApplyTheme(bool isDark)
