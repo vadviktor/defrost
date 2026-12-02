@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Defrost.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:Defrost.Core.Models"
+    Background="Transparent">
+
+    <ScrollViewer Padding="24,20" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="820" Spacing="16" HorizontalAlignment="Left">
+            <!-- Header -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="3">
+                    <TextBlock Text="AWS Credentials &amp; Profiles" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock Text="Choose an AWS CLI profile or provide explicit IAM Access Key ID and Secret Access Key credentials." FontSize="13" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="1" Background="{ThemeResource DefrostSurfaceMidBrush}" CornerRadius="4" Padding="10,5" VerticalAlignment="Top">
+                    <TextBlock Text="%USERPROFILE%\.aws\credentials" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                </Border>
+            </Grid>
+
+            <!-- Card 1: Authentication Source -->
+            <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="16">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8D7;" FontSize="15" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                            <TextBlock Text="Authentication Source" FontWeight="SemiBold" FontSize="14" />
+                        </StackPanel>
+                        <TextBlock Text="Select how Defrost authenticates with Amazon S3" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <ToggleButton x:Name="ProfileModeButton" Content="AWS Profile" Click="OnAuthSourceClick" Tag="Profile" />
+                        <ToggleButton x:Name="ExplicitKeysModeButton" Content="Explicit Keys" Click="OnAuthSourceClick" Tag="ExplicitKeys" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Card 2: Active AWS Profile -->
+            <Border x:Name="AwsProfileCard" Style="{StaticResource DefrostCardBorderStyle}" Padding="16">
+                <StackPanel Spacing="12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Active AWS Profile" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Text="Discovered from %USERPROFILE%\.aws\credentials and %USERPROFILE%\.aws\config" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox
+                            x:Name="ProfileComboBox"
+                            HorizontalAlignment="Stretch"
+                            PlaceholderText="Select an AWS CLI profile"
+                            ItemsSource="{x:Bind ViewModel.DiscoveredProfiles}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:AwsProfileEntry">
+                                    <TextBlock Text="{x:Bind DisplayLabel}" Style="{StaticResource DefrostMonoTextStyle}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <Button Grid.Column="1" Click="OnReloadProfilesClick">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                                <TextBlock Text="Reload" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 3: Explicit Access Key & Secret -->
+            <Border x:Name="ExplicitKeysCard" Style="{StaticResource DefrostCardBorderStyle}" Padding="16">
+                <StackPanel Spacing="12">
+                    <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8D7;" FontSize="15" Foreground="{ThemeResource DefrostGlacierBrush}" />
+                            <TextBlock Text="Explicit Access Key &amp; Secret" FontWeight="SemiBold" FontSize="14" />
+                        </StackPanel>
+                        <TextBlock Text="Encrypted locally with Windows DPAPI (CurrentUser scope) — never stored in plaintext" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.5*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            x:Name="AccessKeyIdBox"
+                            Header="AWS Access Key ID"
+                            PlaceholderText="AKIA..."
+                            FontFamily="{StaticResource DefrostMonoFont}" />
+                        <ComboBox
+                            Grid.Column="1"
+                            x:Name="RegionComboBox"
+                            Header="Default Region"
+                            HorizontalAlignment="Stretch"
+                            IsEditable="True"
+                            ItemsSource="{x:Bind ViewModel.CommonAwsRegions}" />
+                    </Grid>
+
+                    <PasswordBox
+                        x:Name="SecretKeyBox"
+                        Header="AWS Secret Access Key"
+                        PlaceholderText="Enter secret access key"
+                        PasswordRevealMode="Peek" />
+
+                    <PasswordBox
+                        x:Name="SessionTokenBox"
+                        Header="Session Token (Optional)"
+                        PlaceholderText="Required only for temporary STS credentials"
+                        PasswordRevealMode="Peek" />
+
+                    <TextBox
+                        x:Name="CustomEndpointBox"
+                        Header="Custom S3 Endpoint URL (Optional)"
+                        PlaceholderText="https://s3.compatible.endpoint (leave empty for AWS)"
+                        FontFamily="{StaticResource DefrostMonoFont}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Connection Status & Action Footer -->
+            <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="16">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ProgressRing IsActive="{x:Bind ViewModel.IsTestingCredentials, Mode=OneWay}" Width="18" Height="18" />
+                        <FontIcon x:Name="StatusGlyph" Glyph="&#xE946;" FontSize="15" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        <TextBlock
+                            x:Name="StatusText"
+                            Text="{x:Bind ViewModel.CredentialStatusText, Mode=OneWay}"
+                            Style="{StaticResource DefrostMonoTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button Content="Test Credentials" Click="OnTestCredentialsClick" />
+                        <Button Content="Save Settings" Style="{StaticResource AccentButtonStyle}" Click="OnSaveSettingsClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,737 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Defrost.Core.Models;
+using Defrost.Core.Services;
+using Microsoft.UI.Dispatching;
+
+namespace Defrost.App.ViewModels;
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly IAwsProfileDiscoveryService _profileDiscovery;
+    private readonly ICredentialVaultService _vault;
+    private readonly IS3ClientService _s3Service;
+    private readonly LocalFileSystemService _localFs;
+    private readonly FuzzySearchEngine _fuzzySearch;
+    private readonly List<S3ObjectItem> _indexedObjects = [];
+    private DispatcherQueue? _dispatcherQueue;
+    private DispatcherQueueTimer? _glacierPollTimer;
+
+    public ObservableCollection<AwsProfileEntry> DiscoveredProfiles { get; } = [];
+    public ObservableCollection<S3BucketItem> Buckets { get; } = [];
+    public ObservableCollection<LocalFileRowVm> LocalFiles { get; } = [];
+    public ObservableCollection<S3ObjectRowVm> S3Objects { get; } = [];
+    public ObservableCollection<BreadcrumbSegment> LocalBreadcrumbs { get; } = [];
+    public ObservableCollection<BreadcrumbSegment> S3Breadcrumbs { get; } = [];
+    public ObservableCollection<TransferJobRowVm> Transfers { get; } = [];
+    public ObservableCollection<GlacierRestoreRowVm> GlacierRestores { get; } = [];
+    public ObservableCollection<SearchResultRowVm> SearchResults { get; } = [];
+
+    public string[] CommonAwsRegions { get; } =
+    [
+        "us-west-2",
+        "us-east-1",
+        "us-east-2",
+        "us-west-1",
+        "eu-central-1",
+        "eu-west-1",
+        "eu-west-2",
+        "ap-southeast-1",
+        "ap-northeast-1"
+    ];
+
+    public string CredentialsFilePath => _profileDiscovery.CredentialsFilePath;
+
+    [ObservableProperty]
+    public partial AwsProfileConfig Config { get; set; } = new();
+
+    [ObservableProperty]
+    public partial string ActiveProfileBadge { get; set; } = "default";
+
+    [ObservableProperty]
+    public partial bool IsDarkTheme { get; set; }
+
+    [ObservableProperty]
+    public partial string LocalDirectory { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LocalSummary { get; set; } = "0 items";
+
+    [ObservableProperty]
+    public partial S3BucketItem? SelectedBucket { get; set; }
+
+    [ObservableProperty]
+    public partial string CurrentPrefix { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string S3Summary { get; set; } = "No bucket selected";
+
+    [ObservableProperty]
+    public partial string BucketRegionLabel { get; set; } = "—";
+
+    [ObservableProperty]
+    public partial string BucketObjectsLabel { get; set; } = "—";
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasErrorBanner))]
+    public partial string? ErrorBannerMessage { get; set; }
+
+    public bool HasErrorBanner => !string.IsNullOrWhiteSpace(ErrorBannerMessage);
+
+    [ObservableProperty]
+    public partial string? GlacierInfoBannerMessage { get; set; }
+
+    [ObservableProperty]
+    public partial int ActiveTransferCount { get; set; }
+
+    [ObservableProperty]
+    public partial int ActiveGlacierRestoreCount { get; set; }
+
+    [ObservableProperty]
+    public partial int TotalActivityBadgeCount { get; set; }
+
+    [ObservableProperty]
+    public partial string AggregateSpeedText { get; set; } = "0 MB/s";
+
+    [ObservableProperty]
+    public partial string FooterTransferSummary { get; set; } = "Idle · No active transfers";
+
+    // Search state
+    [ObservableProperty]
+    public partial string SearchQuery { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial SearchStorageFilter ActiveSearchFilter { get; set; } = SearchStorageFilter.All;
+
+    [ObservableProperty]
+    public partial int IndexedBucketCount { get; set; }
+
+    [ObservableProperty]
+    public partial int IndexedObjectCount { get; set; }
+
+    [ObservableProperty]
+    public partial int AllMatchesCount { get; set; }
+
+    [ObservableProperty]
+    public partial int DeepArchiveMatchesCount { get; set; }
+
+    [ObservableProperty]
+    public partial int RestoredReadyMatchesCount { get; set; }
+
+    [ObservableProperty]
+    public partial int StandardMatchesCount { get; set; }
+
+    [ObservableProperty]
+    public partial string SearchMatchSummary { get; set; } = "Index your buckets to search across keys and filenames.";
+
+    [ObservableProperty]
+    public partial bool IsIndexing { get; set; }
+
+    // Settings test state
+    [ObservableProperty]
+    public partial bool IsTestingCredentials { get; set; }
+
+    [ObservableProperty]
+    public partial bool LastCredentialTestSucceeded { get; set; }
+
+    [ObservableProperty]
+    public partial string CredentialStatusText { get; set; } = "Not tested yet";
+
+    public event EventHandler<bool>? ThemeChanged;
+
+    public MainViewModel(
+        IAwsProfileDiscoveryService profileDiscovery,
+        ICredentialVaultService vault,
+        IS3ClientService s3Service,
+        LocalFileSystemService localFs,
+        FuzzySearchEngine fuzzySearch)
+    {
+        _profileDiscovery = profileDiscovery;
+        _vault = vault;
+        _s3Service = s3Service;
+        _localFs = localFs;
+        _fuzzySearch = fuzzySearch;
+
+        Config = _vault.Load();
+        IsDarkTheme = Config.PreferDarkTheme;
+        UpdateActiveProfileBadge();
+        ReloadDiscoveredProfiles();
+        LocalDirectory = _localFs.GetDefaultDirectory();
+    }
+
+    public void AttachDispatcher(DispatcherQueue dispatcherQueue)
+    {
+        _dispatcherQueue = dispatcherQueue;
+        if (_glacierPollTimer is null)
+        {
+            _glacierPollTimer = dispatcherQueue.CreateTimer();
+            _glacierPollTimer.Interval = TimeSpan.FromSeconds(60);
+            _glacierPollTimer.Tick += async (_, _) => await PollActiveGlacierRestoresAsync();
+            _glacierPollTimer.Start();
+        }
+    }
+
+    public async Task InitializeAsync()
+    {
+        await LoadLocalDirectoryAsync(LocalDirectory);
+        await LoadBucketsAsync();
+    }
+
+    public void ToggleTheme()
+    {
+        IsDarkTheme = !IsDarkTheme;
+        Config.PreferDarkTheme = IsDarkTheme;
+        _vault.Save(Config);
+        ThemeChanged?.Invoke(this, IsDarkTheme);
+    }
+
+    public void ReloadDiscoveredProfiles()
+    {
+        DiscoveredProfiles.Clear();
+        foreach (var profile in _profileDiscovery.DiscoverProfiles())
+        {
+            DiscoveredProfiles.Add(profile);
+        }
+
+        if (DiscoveredProfiles.Count > 0 &&
+            !DiscoveredProfiles.Any(p => string.Equals(p.Name, Config.ActiveProfileName, StringComparison.OrdinalIgnoreCase)))
+        {
+            Config.ActiveProfileName = DiscoveredProfiles[0].Name;
+            if (!string.IsNullOrWhiteSpace(DiscoveredProfiles[0].Region))
+            {
+                Config.Region = DiscoveredProfiles[0].Region!;
+            }
+            UpdateActiveProfileBadge();
+        }
+    }
+
+    public async Task SwitchProfileAsync(AwsProfileEntry profile)
+    {
+        Config.AuthSource = AwsAuthSource.Profile;
+        Config.ActiveProfileName = profile.Name;
+        if (!string.IsNullOrWhiteSpace(profile.Region))
+        {
+            Config.Region = profile.Region;
+        }
+
+        _vault.Save(Config);
+        UpdateActiveProfileBadge();
+        await LoadBucketsAsync();
+    }
+
+    public async Task<CredentialTestResult> TestCredentialsAsync(AwsProfileConfig candidate)
+    {
+        IsTestingCredentials = true;
+        CredentialStatusText = "Testing AWS credentials...";
+        try
+        {
+            var result = await _s3Service.TestCredentialsAsync(candidate);
+            LastCredentialTestSucceeded = result.IsSuccess;
+            CredentialStatusText = result.IsSuccess
+                ? $"Connected · {result.Arn}"
+                : $"Connection failed: {result.ErrorMessage}";
+            return result;
+        }
+        finally
+        {
+            IsTestingCredentials = false;
+        }
+    }
+
+    public async Task SaveSettingsAsync(AwsProfileConfig updated)
+    {
+        Config = updated;
+        Config.PreferDarkTheme = IsDarkTheme;
+        _vault.Save(Config);
+        UpdateActiveProfileBadge();
+        await LoadBucketsAsync();
+    }
+
+    public async Task LoadLocalDirectoryAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            return;
+        }
+
+        LocalDirectory = Path.GetFullPath(path);
+        LocalBreadcrumbs.Clear();
+        foreach (var (label, fullPath) in _localFs.GetBreadcrumbs(LocalDirectory))
+        {
+            LocalBreadcrumbs.Add(new BreadcrumbSegment(label, fullPath));
+        }
+
+        var items = await _localFs.ListDirectoryAsync(LocalDirectory);
+        LocalFiles.Clear();
+        long totalBytes = 0;
+        foreach (var item in items)
+        {
+            LocalFiles.Add(new LocalFileRowVm(item));
+            if (!item.IsDirectory)
+            {
+                totalBytes += item.SizeBytes;
+            }
+        }
+
+        LocalSummary = $"{items.Count} items · {FormattingHelpers.FormatBytes(totalBytes)}";
+    }
+
+    public async Task NavigateLocalUpAsync()
+    {
+        var parent = _localFs.GetParentDirectory(LocalDirectory);
+        if (!string.IsNullOrEmpty(parent))
+        {
+            await LoadLocalDirectoryAsync(parent);
+        }
+    }
+
+    public async Task LoadBucketsAsync()
+    {
+        IsBusy = true;
+        ErrorBannerMessage = null;
+        StatusMessage = "Loading S3 buckets...";
+        try
+        {
+            var buckets = await _s3Service.ListBucketsAsync(Config);
+            Buckets.Clear();
+            foreach (var bucket in buckets)
+            {
+                Buckets.Add(bucket);
+            }
+
+            if (Buckets.Count > 0)
+            {
+                var nextBucket = SelectedBucket is not null
+                    ? Buckets.FirstOrDefault(b => b.Name == SelectedBucket.Name) ?? Buckets[0]
+                    : Buckets[0];
+                await SelectBucketAsync(nextBucket, string.Empty);
+            }
+            else
+            {
+                SelectedBucket = null;
+                S3Objects.Clear();
+                S3Breadcrumbs.Clear();
+                S3Summary = "No buckets found";
+                BucketRegionLabel = Config.Region;
+                BucketObjectsLabel = "0 objects";
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorBannerMessage = $"Unable to connect to AWS S3: {ex.Message} Open Settings to select an AWS CLI profile or enter credentials.";
+            S3Summary = "Not connected";
+        }
+        finally
+        {
+            IsBusy = false;
+            StatusMessage = string.Empty;
+        }
+    }
+
+    public async Task SelectBucketAsync(S3BucketItem bucket, string prefix = "")
+    {
+        SelectedBucket = bucket;
+        CurrentPrefix = prefix;
+        BucketRegionLabel = bucket.Region;
+        await RefreshCurrentBucketAsync();
+    }
+
+    public async Task RefreshCurrentBucketAsync()
+    {
+        if (SelectedBucket is null)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        ErrorBannerMessage = null;
+        StatusMessage = $"Listing s3://{SelectedBucket.Name}/{CurrentPrefix}...";
+        try
+        {
+            var objects = await _s3Service.ListObjectsAsync(Config, SelectedBucket.Name, CurrentPrefix);
+            S3Objects.Clear();
+            long totalBytes = 0;
+            var fileCount = 0;
+            S3ObjectItem? firstRestoring = null;
+
+            foreach (var obj in objects)
+            {
+                S3Objects.Add(new S3ObjectRowVm(obj));
+                if (!obj.IsPrefix)
+                {
+                    fileCount++;
+                    totalBytes += obj.SizeBytes;
+                    if (obj.RestoreInfo.State == RestoreState.Restoring)
+                    {
+                        firstRestoring ??= obj;
+                        TrackDiscoveredRestore(obj);
+                    }
+                    else if (obj.RestoreInfo.State == RestoreState.Ready && obj.StorageClass.RequiresRestore())
+                    {
+                        TrackDiscoveredRestore(obj);
+                    }
+                }
+            }
+
+            RebuildS3Breadcrumbs();
+            S3Summary = $"{fileCount} objects · {FormattingHelpers.FormatBytes(totalBytes)}";
+            BucketObjectsLabel = $"{fileCount:N0} · {FormattingHelpers.FormatBytes(totalBytes)}";
+            GlacierInfoBannerMessage = firstRestoring is not null
+                ? $"Deep Glacier restore in progress for {firstRestoring.DisplayName} ({firstRestoring.StorageClass.ToAwsCode()}). Auto-polling status every 60s."
+                : null;
+            RefreshActivityCounters();
+        }
+        catch (Exception ex)
+        {
+            ErrorBannerMessage = $"Failed to list s3://{SelectedBucket.Name}/{CurrentPrefix}: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            StatusMessage = string.Empty;
+        }
+    }
+
+    public async Task NavigateS3UpAsync()
+    {
+        if (SelectedBucket is null || string.IsNullOrEmpty(CurrentPrefix))
+        {
+            return;
+        }
+
+        var trimmed = CurrentPrefix.TrimEnd('/');
+        var lastSlash = trimmed.LastIndexOf('/');
+        var parentPrefix = lastSlash >= 0 ? trimmed[..(lastSlash + 1)] : string.Empty;
+        await SelectBucketAsync(SelectedBucket, parentPrefix);
+    }
+
+    public void StartUpload(LocalFileItem localFile)
+    {
+        if (localFile.IsDirectory || SelectedBucket is null)
+        {
+            return;
+        }
+
+        var key = string.IsNullOrEmpty(CurrentPrefix)
+            ? localFile.Name
+            : $"{CurrentPrefix.TrimEnd('/')}/{localFile.Name}";
+
+        var partSizeMb = localFile.SizeBytes >= 16L * 1024 * 1024
+            ? (localFile.SizeBytes >= 2L * 1024 * 1024 * 1024 ? 64 : 16)
+            : (int?)null;
+
+        var job = new TransferJob
+        {
+            Direction = TransferDirection.Upload,
+            FileName = localFile.Name,
+            LocalPath = localFile.FullPath,
+            BucketName = SelectedBucket.Name,
+            ObjectKey = key,
+            TotalBytes = localFile.SizeBytes,
+            MultipartPartSizeMb = partSizeMb
+        };
+
+        var rowVm = new TransferJobRowVm(job);
+        Transfers.Insert(0, rowVm);
+        RefreshActivityCounters();
+
+        _ = Task.Run(async () =>
+        {
+            await _s3Service.UploadFileAsync(Config, job, _ =>
+            {
+                EnqueueUi(() =>
+                {
+                    rowVm.SyncFromModel();
+                    RefreshActivityCounters();
+                });
+            });
+
+            if (job.State == TransferState.Completed)
+            {
+                EnqueueUi(async () => await RefreshCurrentBucketAsync());
+            }
+        });
+    }
+
+    public bool TryStartDownload(S3ObjectItem remoteObject, out string? blockedReason)
+    {
+        blockedReason = null;
+        if (remoteObject.IsPrefix)
+        {
+            blockedReason = "Select a file object rather than a folder prefix to download.";
+            return false;
+        }
+
+        if (!remoteObject.CanDownloadDirectly)
+        {
+            blockedReason = remoteObject.RestoreInfo.State == RestoreState.Restoring
+                ? $"{remoteObject.DisplayName} is currently restoring from {remoteObject.StorageClass.ToAwsCode()}. Wait until status is Ready."
+                : $"{remoteObject.DisplayName} is archived in {remoteObject.StorageClass.ToAwsCode()}. Start a Glacier restore before downloading.";
+            return false;
+        }
+
+        var destPath = Path.Combine(LocalDirectory, remoteObject.DisplayName);
+        var job = new TransferJob
+        {
+            Direction = TransferDirection.Download,
+            FileName = remoteObject.DisplayName,
+            LocalPath = destPath,
+            BucketName = remoteObject.BucketName,
+            ObjectKey = remoteObject.Key,
+            TotalBytes = remoteObject.SizeBytes
+        };
+
+        var rowVm = new TransferJobRowVm(job);
+        Transfers.Insert(0, rowVm);
+        RefreshActivityCounters();
+
+        _ = Task.Run(async () =>
+        {
+            await _s3Service.DownloadFileAsync(Config, job, _ =>
+            {
+                EnqueueUi(() =>
+                {
+                    rowVm.SyncFromModel();
+                    RefreshActivityCounters();
+                });
+            });
+
+            if (job.State == TransferState.Completed)
+            {
+                EnqueueUi(async () => await LoadLocalDirectoryAsync(LocalDirectory));
+            }
+        });
+
+        return true;
+    }
+
+    public async Task StartGlacierRestoreAsync(S3ObjectItem obj, GlacierRestoreTier tier, int retentionDays)
+    {
+        await _s3Service.StartRestoreAsync(Config, obj.BucketName, obj.Key, obj.StorageClass, tier, retentionDays);
+
+        var existing = GlacierRestores.FirstOrDefault(r => r.BucketName == obj.BucketName && r.ObjectKey == obj.Key);
+        if (existing is null)
+        {
+            var job = new GlacierRestoreJob
+            {
+                BucketName = obj.BucketName,
+                ObjectKey = obj.Key,
+                FileName = obj.DisplayName,
+                SizeBytes = obj.SizeBytes,
+                StorageClass = obj.StorageClass,
+                Tier = tier,
+                RetentionDays = retentionDays,
+                RestoreInfo = new RestoreInfo(RestoreState.Restoring)
+            };
+            GlacierRestores.Insert(0, new GlacierRestoreRowVm(job));
+        }
+
+        GlacierInfoBannerMessage = $"Deep Glacier restore started for {obj.DisplayName} ({tier} tier, {retentionDays}d retention).";
+        RefreshActivityCounters();
+        await RefreshCurrentBucketAsync();
+    }
+
+    public async Task PollActiveGlacierRestoresAsync()
+    {
+        var restoring = GlacierRestores.Where(r => r.IsRestoring).ToList();
+        if (restoring.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var row in restoring)
+        {
+            try
+            {
+                var updated = await _s3Service.GetRestoreStatusAsync(
+                    Config,
+                    row.BucketName,
+                    row.ObjectKey,
+                    row.Model.StorageClass);
+                row.Model.RestoreInfo = updated;
+                row.Model.LastPolledAtUtc = DateTimeOffset.UtcNow;
+                row.SyncFromModel();
+            }
+            catch
+            {
+                // Ignore transient poll errors; next 60s tick retries
+            }
+        }
+
+        RefreshActivityCounters();
+    }
+
+    public void CancelTransfer(TransferJobRowVm row)
+    {
+        if (row.IsActive)
+        {
+            row.Model.Cancellation.Cancel();
+        }
+    }
+
+    public void CancelAllTransfers()
+    {
+        foreach (var row in Transfers.Where(t => t.IsActive))
+        {
+            row.Model.Cancellation.Cancel();
+        }
+
+        RefreshActivityCounters();
+    }
+
+    public async Task IndexAllBucketsAsync()
+    {
+        if (Buckets.Count == 0)
+        {
+            await LoadBucketsAsync();
+        }
+
+        IsIndexing = true;
+        SearchMatchSummary = "Indexing objects across S3 buckets...";
+        try
+        {
+            _indexedObjects.Clear();
+            var bucketsIndexed = 0;
+            foreach (var bucket in Buckets)
+            {
+                try
+                {
+                    var items = await _s3Service.ListAllObjectsInBucketAsync(Config, bucket.Name, maxObjects: 1500);
+                    _indexedObjects.AddRange(items);
+                    bucketsIndexed++;
+                }
+                catch
+                {
+                    // Skip buckets where IAM denies ListBucket
+                }
+            }
+
+            IndexedBucketCount = bucketsIndexed;
+            IndexedObjectCount = _indexedObjects.Count;
+            RunFuzzySearch();
+        }
+        finally
+        {
+            IsIndexing = false;
+        }
+    }
+
+    public void RunFuzzySearch()
+    {
+        // Always include currently browsed S3 objects if index hasn't been populated yet
+        IEnumerable<S3ObjectItem> corpus = _indexedObjects.Count > 0
+            ? _indexedObjects
+            : S3Objects.Select(o => o.Model).Where(m => !m.IsPrefix);
+
+        var allMatches = _fuzzySearch.Search(corpus, SearchQuery, SearchStorageFilter.All);
+        AllMatchesCount = allMatches.Count;
+        DeepArchiveMatchesCount = allMatches.Count(m => FuzzySearchEngine.MatchesFilter(m.Item, SearchStorageFilter.DeepArchive));
+        RestoredReadyMatchesCount = allMatches.Count(m => FuzzySearchEngine.MatchesFilter(m.Item, SearchStorageFilter.RestoredReady));
+        StandardMatchesCount = allMatches.Count(m => FuzzySearchEngine.MatchesFilter(m.Item, SearchStorageFilter.Standard));
+
+        var visible = ActiveSearchFilter == SearchStorageFilter.All
+            ? allMatches
+            : allMatches.Where(m => FuzzySearchEngine.MatchesFilter(m.Item, ActiveSearchFilter)).ToList();
+
+        SearchResults.Clear();
+        foreach (var match in visible.Take(250))
+        {
+            SearchResults.Add(new SearchResultRowVm(match));
+        }
+
+        SearchMatchSummary = string.IsNullOrWhiteSpace(SearchQuery)
+            ? $"{visible.Count:N0} objects indexed across {Math.Max(1, IndexedBucketCount)} bucket(s)"
+            : $"{visible.Count:N0} matches for \"{SearchQuery.Trim()}\"";
+    }
+
+    private void TrackDiscoveredRestore(S3ObjectItem obj)
+    {
+        var existing = GlacierRestores.FirstOrDefault(r => r.BucketName == obj.BucketName && r.ObjectKey == obj.Key);
+        if (existing is not null)
+        {
+            existing.Model.RestoreInfo = obj.RestoreInfo;
+            existing.SyncFromModel();
+            return;
+        }
+
+        var job = new GlacierRestoreJob
+        {
+            BucketName = obj.BucketName,
+            ObjectKey = obj.Key,
+            FileName = obj.DisplayName,
+            SizeBytes = obj.SizeBytes,
+            StorageClass = obj.StorageClass,
+            Tier = GlacierRestoreTier.Standard,
+            RetentionDays = 7,
+            RestoreInfo = obj.RestoreInfo
+        };
+        GlacierRestores.Add(new GlacierRestoreRowVm(job));
+    }
+
+    private void RebuildS3Breadcrumbs()
+    {
+        S3Breadcrumbs.Clear();
+        if (SelectedBucket is null)
+        {
+            return;
+        }
+
+        S3Breadcrumbs.Add(new BreadcrumbSegment($"s3://{SelectedBucket.Name}", string.Empty));
+        if (string.IsNullOrEmpty(CurrentPrefix))
+        {
+            return;
+        }
+
+        var running = string.Empty;
+        foreach (var seg in CurrentPrefix.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            running = string.IsNullOrEmpty(running) ? $"{seg}/" : $"{running}{seg}/";
+            S3Breadcrumbs.Add(new BreadcrumbSegment(seg, running));
+        }
+    }
+
+    private void RefreshActivityCounters()
+    {
+        var activeTransfers = Transfers.Where(t => t.IsActive).ToList();
+        ActiveTransferCount = activeTransfers.Count;
+        ActiveGlacierRestoreCount = GlacierRestores.Count(g => g.IsRestoring);
+        TotalActivityBadgeCount = ActiveTransferCount + GlacierRestores.Count;
+
+        var totalSpeed = activeTransfers.Sum(t => t.Model.SpeedBytesPerSecond);
+        AggregateSpeedText = FormattingHelpers.FormatSpeed(totalSpeed);
+
+        if (ActiveTransferCount == 0 && ActiveGlacierRestoreCount == 0)
+        {
+            FooterTransferSummary = "Idle · Ready for uploads, downloads, and Glacier restores";
+        }
+        else
+        {
+            FooterTransferSummary =
+                $"{ActiveTransferCount} active transfer(s) · {AggregateSpeedText} · {ActiveGlacierRestoreCount} Glacier restore(s) active";
+        }
+    }
+
+    private void UpdateActiveProfileBadge()
+    {
+        ActiveProfileBadge = Config.AuthSource == AwsAuthSource.ExplicitKeys
+            ? $"IAM · {Config.Region}"
+            : Config.ActiveProfileName;
+    }
+
+    private void EnqueueUi(Action action)
+    {
+        if (_dispatcherQueue is null)
+        {
+            action();
+            return;
+        }
+
+        _dispatcherQueue.TryEnqueue(() => action());
+    }
+}

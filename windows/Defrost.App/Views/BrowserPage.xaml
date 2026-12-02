@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Defrost.App.Views.BrowserPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Defrost.App.ViewModels"
+    xmlns:conv="using:Defrost.App.Converters"
+    Background="Transparent">
+
+    <Page.Resources>
+        <conv:BadgeBackgroundConverter x:Key="BadgeBgConverter" />
+        <conv:BadgeForegroundConverter x:Key="BadgeFgConverter" />
+        <conv:NonEmptyStringToVisibilityConverter x:Key="NonEmptyToVis" />
+    </Page.Resources>
+
+    <Grid Padding="20,14,20,14" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Fluent 2 Action CommandBar Row -->
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="UploadButton" Style="{StaticResource AccentButtonStyle}" Click="OnUploadClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE898;" FontSize="14" />
+                        <TextBlock Text="Upload to Bucket" />
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="DownloadButton" Click="OnDownloadClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE896;" FontSize="14" />
+                        <TextBlock Text="Download to PC" />
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="RestoreButton" Click="OnRestoreClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE9CA;" FontSize="14" Foreground="{ThemeResource DefrostGlacierBrush}" />
+                        <TextBlock Text="Restore from Glacier" />
+                    </StackPanel>
+                </Button>
+
+                <Button Click="OnRefreshClick" ToolTipService.ToolTip="Refresh (F5)">
+                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                </Button>
+
+                <ProgressRing
+                    IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                    Width="20"
+                    Height="20"
+                    VerticalAlignment="Center"
+                    Margin="4,0,0,0" />
+            </StackPanel>
+
+            <Button Grid.Column="1" Click="OnOpenTransfersClick">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8AB;" FontSize="14" />
+                    <TextBlock Text="Transfers &amp; Restores" />
+                    <Border Background="{ThemeResource DefrostPrimaryContainerBrush}" CornerRadius="10" Padding="7,1">
+                        <TextBlock
+                            Text="{x:Bind ViewModel.TotalActivityBadgeCount, Mode=OneWay}"
+                            Style="{StaticResource DefrostMonoTextStyle}"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource DefrostOnPrimaryBrush}" />
+                    </Border>
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Row 1: Error / Feedback InfoBar -->
+        <InfoBar
+            Grid.Row="1"
+            x:Name="ErrorInfoBar"
+            Severity="Warning"
+            IsOpen="{x:Bind ViewModel.HasErrorBanner, Mode=OneWay}"
+            Title="AWS S3 Connection"
+            Message="{x:Bind ViewModel.ErrorBannerMessage, Mode=OneWay}"
+            IsClosable="True">
+            <InfoBar.ActionButton>
+                <Button Content="Open Settings" Click="OnOpenSettingsFromBannerClick" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <!-- Row 2: Dual-Pane WinSCP-Style Commander (Local PC | S3 Bucket) -->
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT PANE: Local PC -->
+            <Border Style="{StaticResource DefrostCardBorderStyle}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Local Pane Header -->
+                    <Grid Padding="14,10" Background="{ThemeResource DefrostSurfaceLowBrush}" CornerRadius="8,8,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE7F4;" FontSize="15" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                            <TextBlock Text="Local PC" FontWeight="SemiBold" FontSize="14" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind ViewModel.LocalSummary, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" VerticalAlignment="Center" />
+                            <Button Click="OnLocalUpClick" ToolTipService.ToolTip="Parent folder" Padding="6,4">
+                                <FontIcon Glyph="&#xE74A;" FontSize="11" />
+                            </Button>
+                            <Button Click="OnBrowseLocalFolderClick" ToolTipService.ToolTip="Choose folder" Padding="6,4">
+                                <FontIcon Glyph="&#xE8DA;" FontSize="12" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Local BreadcrumbBar -->
+                    <Border Grid.Row="1" BorderBrush="{ThemeResource DefrostBorderBrush}" BorderThickness="0,1,0,1" Padding="12,6">
+                        <BreadcrumbBar
+                            x:Name="LocalBreadcrumbBar"
+                            ItemsSource="{x:Bind ViewModel.LocalBreadcrumbs}"
+                            ItemClicked="OnLocalBreadcrumbClicked">
+                            <BreadcrumbBar.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BreadcrumbSegment">
+                                    <TextBlock Text="{x:Bind Label}" Style="{StaticResource DefrostMonoTextStyle}" />
+                                </DataTemplate>
+                            </BreadcrumbBar.ItemTemplate>
+                        </BreadcrumbBar>
+                    </Border>
+
+                    <!-- Local Column Headers -->
+                    <Grid Grid.Row="2" Padding="14,7" Background="{ThemeResource DefrostSurfaceLowBrush}" BorderBrush="{ThemeResource DefrostBorderBrush}" BorderThickness="0,0,0,1" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="90" />
+                            <ColumnDefinition Width="100" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Name" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        <TextBlock Grid.Column="1" Text="Size" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        <TextBlock Grid.Column="2" Text="Modified" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    </Grid>
+
+                    <!-- Local File List -->
+                    <ListView
+                        Grid.Row="3"
+                        x:Name="LocalFilesListView"
+                        ItemsSource="{x:Bind ViewModel.LocalFiles}"
+                        SelectionMode="Single"
+                        DoubleTapped="OnLocalItemDoubleTapped">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="12,0" />
+                                <Setter Property="MinHeight" Value="38" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LocalFileRowVm">
+                                <Grid ColumnSpacing="8" Padding="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="100" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="14" Foreground="{ThemeResource DefrostPrimaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{x:Bind SizeText}" Style="{StaticResource DefrostMonoTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                    <TextBlock Grid.Column="3" Text="{x:Bind ModifiedText}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT PANE: S3 Bucket -->
+            <Border Grid.Column="1" Style="{StaticResource DefrostCardBorderStyle}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- S3 Pane Header -->
+                    <Grid Padding="14,10" Background="{ThemeResource DefrostSurfaceLowBrush}" CornerRadius="8,8,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE753;" FontSize="15" Foreground="{ThemeResource DefrostGlacierBrush}" />
+                            <TextBlock Text="S3 Bucket" FontWeight="SemiBold" FontSize="14" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind ViewModel.S3Summary, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" VerticalAlignment="Center" />
+                            <Button Click="OnS3UpClick" ToolTipService.ToolTip="Parent prefix" Padding="6,4">
+                                <FontIcon Glyph="&#xE74A;" FontSize="11" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- S3 BreadcrumbBar -->
+                    <Border Grid.Row="1" BorderBrush="{ThemeResource DefrostBorderBrush}" BorderThickness="0,1,0,1" Padding="12,6">
+                        <BreadcrumbBar
+                            x:Name="S3BreadcrumbBar"
+                            ItemsSource="{x:Bind ViewModel.S3Breadcrumbs}"
+                            ItemClicked="OnS3BreadcrumbClicked">
+                            <BreadcrumbBar.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BreadcrumbSegment">
+                                    <TextBlock Text="{x:Bind Label}" Style="{StaticResource DefrostMonoTextStyle}" />
+                                </DataTemplate>
+                            </BreadcrumbBar.ItemTemplate>
+                        </BreadcrumbBar>
+                    </Border>
+
+                    <!-- S3 Column Headers -->
+                    <Grid Grid.Row="2" Padding="14,7" Background="{ThemeResource DefrostSurfaceLowBrush}" BorderBrush="{ThemeResource DefrostBorderBrush}" BorderThickness="0,0,0,1" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="145" />
+                            <ColumnDefinition Width="85" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Object Key" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        <TextBlock Grid.Column="1" Text="Storage Class" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        <TextBlock Grid.Column="2" Text="Size" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                    </Grid>
+
+                    <!-- S3 Objects List -->
+                    <ListView
+                        Grid.Row="3"
+                        x:Name="S3ObjectsListView"
+                        ItemsSource="{x:Bind ViewModel.S3Objects}"
+                        SelectionMode="Single"
+                        SelectionChanged="OnS3SelectionChanged"
+                        DoubleTapped="OnS3ItemDoubleTapped">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="12,0" />
+                                <Setter Property="MinHeight" Value="40" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:S3ObjectRowVm">
+                                <Grid ColumnSpacing="8" Padding="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="145" />
+                                        <ColumnDefinition Width="85" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="14" Foreground="{ThemeResource DefrostGlacierBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayName}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <Border
+                                        Grid.Column="2"
+                                        Background="{x:Bind BadgeKind, Converter={StaticResource BadgeBgConverter}}"
+                                        CornerRadius="4"
+                                        Padding="7,2"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <FontIcon
+                                                Glyph="{x:Bind BadgeGlyph}"
+                                                FontSize="11"
+                                                Foreground="{x:Bind BadgeKind, Converter={StaticResource BadgeFgConverter}}"
+                                                Visibility="{x:Bind BadgeGlyph, Converter={StaticResource NonEmptyToVis}}" />
+                                            <TextBlock
+                                                Text="{x:Bind BadgeText}"
+                                                Style="{StaticResource DefrostMonoTextStyle}"
+                                                FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{x:Bind BadgeKind, Converter={StaticResource BadgeFgConverter}}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Grid.Column="3" Text="{x:Bind SizeText}" Style="{StaticResource DefrostMonoTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Row 3: Contextual Deep Glacier InfoBar -->
+        <Border
+            Grid.Row="3"
+            Background="{ThemeResource DefrostWarningContainerBrush}"
+            BorderBrush="{ThemeResource DefrostWarningBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,8"
+            Visibility="{x:Bind ViewModel.GlacierInfoBannerMessage, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE946;" FontSize="15" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" />
+                <TextBlock Text="{x:Bind ViewModel.GlacierInfoBannerMessage, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource DefrostOnWarningContainerBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
+        <!-- Row 4: Compact Transfer & Glacier Status Bar -->
+        <Border Grid.Row="4" Style="{StaticResource DefrostCardBorderStyle}" Padding="14,8">
+            <Grid>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8AB;" FontSize="14" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.FooterTransferSummary, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceBrush}" />
+                </StackPanel>
+                <HyperlinkButton
+                    Content="Open Transfer &amp; Glacier Modal"
+                    HorizontalAlignment="Right"
+                    Padding="8,2"
+                    Click="OnOpenTransfersClick" />
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

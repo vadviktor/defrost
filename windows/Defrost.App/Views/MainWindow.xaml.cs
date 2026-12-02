@@ -1,0 +1,241 @@
+using System.Collections.Specialized;
+using Defrost.App.ViewModels;
+using Defrost.Core.Models;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.Graphics;
+using WinRT.Interop;
+
+namespace Defrost.App.Views;
+
+public sealed partial class MainWindow : Window
+{
+    public MainViewModel ViewModel { get; }
+
+    private readonly InfoBadge _glacierBadge = new();
+    private readonly InfoBadge _transferBadge = new();
+
+    public MainWindow(MainViewModel viewModel)
+    {
+        InitializeComponent();
+        ViewModel = viewModel;
+        ViewModel.AttachDispatcher(DispatcherQueue);
+
+        Title = "Defrost";
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+
+        ConfigureWindowSize();
+        ApplyTheme(ViewModel.IsDarkTheme);
+
+        ViewModel.ThemeChanged += (_, isDark) => ApplyTheme(isDark);
+        ViewModel.DiscoveredProfiles.CollectionChanged += OnSidebarSourceChanged;
+        ViewModel.Buckets.CollectionChanged += OnSidebarSourceChanged;
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(MainViewModel.ActiveGlacierRestoreCount) or nameof(MainViewModel.ActiveTransferCount))
+            {
+                UpdateActivityBadges();
+            }
+        };
+
+        RebuildNavigationItems();
+        ContentFrame.Navigate(typeof(BrowserPage));
+
+        Activated += OnFirstActivated;
+    }
+
+    private bool _initialized;
+
+    private async void OnFirstActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+        await ViewModel.InitializeAsync();
+    }
+
+    private void ConfigureWindowSize()
+    {
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+        var appWindow = AppWindow.GetFromWindowId(windowId);
+        appWindow.Resize(new SizeInt32(1340, 880));
+    }
+
+    private void ApplyTheme(bool isDark)
+    {
+        RootGrid.RequestedTheme = isDark ? ElementTheme.Dark : ElementTheme.Light;
+        ThemeToggleIcon.Glyph = isDark ? "\uE706" : "\uE708"; // Sun in dark mode, Moon in light mode
+    }
+
+    private void OnSidebarSourceChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        RebuildNavigationItems();
+    }
+
+    private void RebuildNavigationItems()
+    {
+        MainNavView.MenuItems.Clear();
+
+        // Section 1: Profiles
+        MainNavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Profiles" });
+        if (ViewModel.DiscoveredProfiles.Count == 0)
+        {
+            MainNavView.MenuItems.Add(new NavigationViewItem
+            {
+                Content = "Configure AWS Profile...",
+                Tag = "settings",
+                Icon = new FontIcon { Glyph = "\uE8D7" }
+            });
+        }
+        else
+        {
+            foreach (var profile in ViewModel.DiscoveredProfiles)
+            {
+                MainNavView.MenuItems.Add(new NavigationViewItem
+                {
+                    Content = profile.Name,
+                    Tag = profile,
+                    Icon = new FontIcon { Glyph = "\uE8D7" }
+                });
+            }
+        }
+
+        // Section 2: S3 Buckets
+        MainNavView.MenuItems.Add(new NavigationViewItemHeader { Content = "S3 Buckets" });
+        MainNavView.MenuItems.Add(new NavigationViewItem
+        {
+            Content = "Search All Buckets",
+            Tag = "search",
+            Icon = new FontIcon { Glyph = "\uE721" }
+        });
+
+        foreach (var bucket in ViewModel.Buckets)
+        {
+            MainNavView.MenuItems.Add(new NavigationViewItem
+            {
+                Content = bucket.Name,
+                Tag = bucket,
+                Icon = new FontIcon { Glyph = "\uE753" }
+            });
+        }
+
+        // Section 3: Activity
+        MainNavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Activity" });
+        MainNavView.MenuItems.Add(new NavigationViewItem
+        {
+            Content = "Glacier Restores",
+            Tag = "transfers",
+            Icon = new FontIcon { Glyph = "\uE9CA" },
+            InfoBadge = _glacierBadge
+        });
+        MainNavView.MenuItems.Add(new NavigationViewItem
+        {
+            Content = "Transfer Queue",
+            Tag = "transfers",
+            Icon = new FontIcon { Glyph = "\uE8AB" },
+            InfoBadge = _transferBadge
+        });
+
+        UpdateActivityBadges();
+    }
+
+    private void UpdateActivityBadges()
+    {
+        _glacierBadge.Value = ViewModel.ActiveGlacierRestoreCount;
+        _glacierBadge.Visibility = ViewModel.ActiveGlacierRestoreCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        _transferBadge.Value = ViewModel.ActiveTransferCount;
+        _transferBadge.Visibility = ViewModel.ActiveTransferCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnNavItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is string tag)
+        {
+            switch (tag)
+            {
+                case "search":
+                    NavigateToSearch();
+                    break;
+                case "settings":
+                    NavigateToSettings();
+                    break;
+                case "transfers":
+                    await OpenTransfersModalAsync();
+                    break;
+            }
+
+            return;
+        }
+
+        if (args.InvokedItemContainer?.Tag is AwsProfileEntry profile)
+        {
+            await ViewModel.SwitchProfileAsync(profile);
+            if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
+            {
+                ContentFrame.Navigate(typeof(BrowserPage));
+            }
+            return;
+        }
+
+        if (args.InvokedItemContainer?.Tag is S3BucketItem bucket)
+        {
+            if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
+            {
+                ContentFrame.Navigate(typeof(BrowserPage));
+            }
+            await ViewModel.SelectBucketAsync(bucket, string.Empty);
+        }
+    }
+
+    public void NavigateToSearch()
+    {
+        if (ContentFrame.CurrentSourcePageType != typeof(SearchPage))
+        {
+            ContentFrame.Navigate(typeof(SearchPage));
+        }
+    }
+
+    public void NavigateToSettings()
+    {
+        if (ContentFrame.CurrentSourcePageType != typeof(SettingsPage))
+        {
+            ContentFrame.Navigate(typeof(SettingsPage));
+        }
+    }
+
+    private async Task OpenTransfersModalAsync()
+    {
+        var dialog = new TransfersDialog(ViewModel)
+        {
+            XamlRoot = RootGrid.XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void OnSettingsNavTapped(object sender, TappedRoutedEventArgs e) => NavigateToSettings();
+
+    private void OnQuickSearchClick(object sender, RoutedEventArgs e) => NavigateToSearch();
+
+    private void OnThemeToggleClick(object sender, RoutedEventArgs e) => ViewModel.ToggleTheme();
+
+    private void OnCtrlFInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        NavigateToSearch();
+        args.Handled = true;
+    }
+
+    private async void OnF5Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        await ViewModel.LoadLocalDirectoryAsync(ViewModel.LocalDirectory);
+        await ViewModel.RefreshCurrentBucketAsync();
+        args.Handled = true;
+    }
+}

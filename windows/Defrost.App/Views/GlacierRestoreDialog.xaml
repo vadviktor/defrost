@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="Defrost.App.Views.GlacierRestoreDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    PrimaryButtonText="Start Glacier Restore"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    CornerRadius="8"
+    PrimaryButtonClick="OnPrimaryButtonClick">
+
+    <ContentDialog.Title>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Background="{ThemeResource DefrostGlacierContainerBrush}" CornerRadius="6" Padding="6">
+                <FontIcon Glyph="&#xE9CA;" FontSize="16" Foreground="{ThemeResource DefrostOnGlacierContainerBrush}" />
+            </Border>
+            <TextBlock Text="Restore from Glacier" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" />
+        </StackPanel>
+    </ContentDialog.Title>
+
+    <StackPanel Width="480" Spacing="16" Margin="0,4,0,0">
+        <!-- Object Target Summary -->
+        <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="12">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="ObjectUriText"
+                    Style="{StaticResource DefrostMonoTextStyle}"
+                    Foreground="{ThemeResource DefrostOnSurfaceBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    VerticalAlignment="Center" />
+                <Border
+                    Grid.Column="1"
+                    Background="{ThemeResource DefrostGlacierContainerBrush}"
+                    CornerRadius="4"
+                    Padding="8,3">
+                    <TextBlock
+                        x:Name="ObjectSizeText"
+                        Style="{StaticResource DefrostMonoTextStyle}"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource DefrostOnGlacierContainerBrush}" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Retrieval Tier Options -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Retrieval Tier" Style="{StaticResource DefrostSectionHeaderStyle}" />
+
+            <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="12,10">
+                <RadioButton x:Name="StandardTierRadio" GroupName="RestoreTier" Checked="OnTierChanged" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="StandardTitleText" Text="Standard (12 hours)" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock x:Name="StandardDescText" Text="Balanced retrieval window for Deep Archive" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="StandardPriceText" Grid.Column="1" Style="{StaticResource DefrostMonoTextStyle}" VerticalAlignment="Center" Foreground="{ThemeResource DefrostPrimaryBrush}" Text="$0.02 / GB" />
+                    </Grid>
+                </RadioButton>
+            </Border>
+
+            <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="12,10">
+                <RadioButton x:Name="BulkTierRadio" GroupName="RestoreTier" Checked="OnTierChanged" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="BulkTitleText" Text="Bulk (48 hours)" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock x:Name="BulkDescText" Text="Lowest-cost overnight or weekend batch restore" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="BulkPriceText" Grid.Column="1" Style="{StaticResource DefrostMonoTextStyle}" VerticalAlignment="Center" Foreground="{ThemeResource DefrostPrimaryBrush}" Text="$0.0025 / GB" />
+                    </Grid>
+                </RadioButton>
+            </Border>
+
+            <Border x:Name="ExpeditedBorder" Style="{StaticResource DefrostCardBorderStyle}" Padding="12,10">
+                <RadioButton x:Name="ExpeditedTierRadio" GroupName="RestoreTier" Checked="OnTierChanged" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="ExpeditedTitleText" Text="Expedited (1–5 minutes)" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock x:Name="ExpeditedDescText" Text="Available for Glacier Flexible Retrieval only" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="ExpeditedPriceText" Grid.Column="1" Style="{StaticResource DefrostMonoTextStyle}" VerticalAlignment="Center" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" Text="N/A" />
+                    </Grid>
+                </RadioButton>
+            </Border>
+        </StackPanel>
+
+        <!-- Temporary Copy Retention -->
+        <StackPanel Spacing="8">
+            <Grid>
+                <TextBlock Text="Temporary Copy Retention" Style="{StaticResource DefrostSectionHeaderStyle}" />
+                <TextBlock Text="Default: 7 days" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="−" Width="34" Click="OnDecrementDaysClick" />
+                <TextBox x:Name="RetentionDaysBox" Width="64" Text="7" TextAlignment="Center" FontFamily="{StaticResource DefrostMonoFont}" TextChanged="OnRetentionDaysTextChanged" />
+                <Button Content="+" Width="34" Click="OnIncrementDaysClick" />
+                <TextBlock Text="days" VerticalAlignment="Center" Margin="2,0,10,0" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+
+                <Button Content="1d" Tag="1" Click="OnPresetDaysClick" />
+                <Button Content="7d" Tag="7" Click="OnPresetDaysClick" />
+                <Button Content="14d" Tag="14" Click="OnPresetDaysClick" />
+                <Button Content="30d" Tag="30" Click="OnPresetDaysClick" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Summary & Cost Estimate InfoBar -->
+        <Border Background="{ThemeResource DefrostGlacierContainerBrush}" BorderBrush="{ThemeResource DefrostGlacierBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE946;" FontSize="15" Foreground="{ThemeResource DefrostOnGlacierContainerBrush}" VerticalAlignment="Center" />
+                <TextBlock x:Name="SummaryText" Grid.Column="1" FontSize="12" Foreground="{ThemeResource DefrostOnGlacierContainerBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock x:Name="CostEstimateText" Grid.Column="2" Style="{StaticResource DefrostMonoTextStyle}" FontWeight="SemiBold" Foreground="{ThemeResource DefrostOnGlacierContainerBrush}" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </StackPanel>
+</ContentDialog>

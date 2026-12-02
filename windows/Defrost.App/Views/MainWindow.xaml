@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Defrost.App.Views.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Defrost">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="RootGrid" Background="{ThemeResource DefrostCanvasBrush}">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnCtrlFInvoked" />
+            <KeyboardAccelerator Key="F5" Invoked="OnF5Invoked" />
+        </Grid.KeyboardAccelerators>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Custom Windows 11 Title Bar -->
+        <Grid x:Name="AppTitleBar" Padding="14,0,148,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Brand + Active Profile Pill -->
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Border Background="{ThemeResource DefrostPrimaryContainerBrush}" CornerRadius="6" Padding="6,4">
+                    <FontIcon Glyph="&#xE753;" FontSize="13" Foreground="{ThemeResource DefrostOnPrimaryBrush}" />
+                </Border>
+                <TextBlock Text="Defrost" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                <Border Background="{ThemeResource DefrostPrimarySoftBrush}" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+                    <TextBlock
+                        Text="{x:Bind ViewModel.ActiveProfileBadge, Mode=OneWay}"
+                        Style="{StaticResource DefrostMonoTextStyle}"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                </Border>
+            </StackPanel>
+
+            <!-- Quick Search + Theme Toggle -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Click="OnQuickSearchClick" Padding="10,4" ToolTipService.ToolTip="Search across all buckets (Ctrl+F)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE721;" FontSize="12" />
+                        <TextBlock Text="Search" FontSize="12" />
+                        <Border Background="{ThemeResource DefrostSurfaceMidBrush}" CornerRadius="3" Padding="5,1">
+                            <TextBlock Text="Ctrl+F" Style="{StaticResource DefrostMonoTextStyle}" FontSize="10" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        </Border>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="ThemeToggleButton" Click="OnThemeToggleClick" Padding="8,5" ToolTipService.ToolTip="Toggle Light / Dark theme">
+                    <FontIcon x:Name="ThemeToggleIcon" Glyph="&#xE708;" FontSize="13" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Main Fluent 2 NavigationView (256px sidebar) -->
+        <NavigationView
+            Grid.Row="1"
+            x:Name="MainNavView"
+            OpenPaneLength="256"
+            PaneDisplayMode="Left"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            IsPaneToggleButtonVisible="True"
+            ItemInvoked="OnNavItemInvoked">
+
+            <NavigationView.PaneFooter>
+                <StackPanel Spacing="8" Padding="12,8,12,12">
+                    <!-- Bucket Metadata Summary Card -->
+                    <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="10,8">
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <TextBlock Text="Bucket Region" FontSize="11" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                <TextBlock Text="{x:Bind ViewModel.BucketRegionLabel, Mode=OneWay}" HorizontalAlignment="Right" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" FontWeight="SemiBold" />
+                            </Grid>
+                            <Grid>
+                                <TextBlock Text="Objects" FontSize="11" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                                <TextBlock Text="{x:Bind ViewModel.BucketObjectsLabel, Mode=OneWay}" HorizontalAlignment="Right" Style="{StaticResource DefrostMonoTextStyle}" FontSize="11" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <NavigationViewItem x:Name="SettingsNavItem" Content="Settings" Tag="settings" Tapped="OnSettingsNavTapped">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE713;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                </StackPanel>
+            </NavigationView.PaneFooter>
+
+            <Frame x:Name="ContentFrame" />
+        </NavigationView>
+    </Grid>
+</Window>
