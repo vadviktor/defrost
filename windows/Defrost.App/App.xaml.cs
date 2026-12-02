@@ -13,6 +13,24 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += OnAppUnhandledException;
+    }
+
+    private static void OnAppUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        try
+        {
+            var logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Defrost");
+            Directory.CreateDirectory(logDir);
+            var entry = $"[{DateTimeOffset.UtcNow:O}] {e.Message}{Environment.NewLine}{e.Exception}{Environment.NewLine}";
+            File.AppendAllText(Path.Combine(logDir, "crash.log"), entry);
+        }
+        catch
+        {
+            // Ignore logging failures
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

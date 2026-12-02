@@ -14,8 +14,9 @@ public sealed partial class MainWindow : Window
 {
     public MainViewModel ViewModel { get; }
 
-    private readonly InfoBadge _glacierBadge = new();
-    private readonly InfoBadge _transferBadge = new();
+    private InfoBadge? _glacierBadge;
+    private InfoBadge? _transferBadge;
+    private bool _sidebarRebuildScheduled;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -57,7 +58,14 @@ public sealed partial class MainWindow : Window
         }
 
         _initialized = true;
-        await ViewModel.InitializeAsync();
+        try
+        {
+            await ViewModel.InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ErrorBannerMessage = $"Startup error: {ex.Message}";
+        }
     }
 
     private void ConfigureWindowSize()
@@ -82,11 +90,36 @@ public sealed partial class MainWindow : Window
 
     private void OnSidebarSourceChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        RebuildNavigationItems();
+        ScheduleRebuildNavigationItems();
+    }
+
+    private void ScheduleRebuildNavigationItems()
+    {
+        if (_sidebarRebuildScheduled)
+        {
+            return;
+        }
+
+        _sidebarRebuildScheduled = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _sidebarRebuildScheduled = false;
+            RebuildNavigationItems();
+        });
     }
 
     private void RebuildNavigationItems()
     {
+        // Detach selection and old badges before clearing to avoid WinUI visual-tree re-parenting crashes
+        MainNavView.SelectedItem = null;
+        foreach (var item in MainNavView.MenuItems)
+        {
+            if (item is NavigationViewItem navItem && navItem.InfoBadge is not null)
+            {
+                navItem.InfoBadge = null;
+            }
+        }
+
         MainNavView.MenuItems.Clear();
 
         // Section 1: Profiles
@@ -132,7 +165,10 @@ public sealed partial class MainWindow : Window
             });
         }
 
-        // Section 3: Activity
+        // Section 3: Activity (create fresh InfoBadge instances each rebuild)
+        _glacierBadge = new InfoBadge();
+        _transferBadge = new InfoBadge();
+
         MainNavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Activity" });
         MainNavView.MenuItems.Add(new NavigationViewItem
         {
@@ -154,53 +190,68 @@ public sealed partial class MainWindow : Window
 
     private void UpdateActivityBadges()
     {
-        _glacierBadge.Value = ViewModel.TrackedGlacierCount;
-        _glacierBadge.Visibility = ViewModel.TrackedGlacierCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_glacierBadge is not null)
+        {
+            _glacierBadge.Value = ViewModel.TrackedGlacierCount;
+            _glacierBadge.Visibility = ViewModel.TrackedGlacierCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
 
-        _transferBadge.Value = ViewModel.ActiveTransferCount;
-        _transferBadge.Visibility = ViewModel.ActiveTransferCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_transferBadge is not null)
+        {
+            _transferBadge.Value = ViewModel.ActiveTransferCount;
+            _transferBadge.Visibility = ViewModel.ActiveTransferCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private async void OnNavItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer?.Tag is string tag)
+        try
         {
-            switch (tag)
+            if (args.InvokedItemContainer?.Tag is string tag)
             {
-                case "search":
-                    NavigateToSearch();
-                    break;
-                case "settings":
-                    NavigateToSettings();
-                    break;
-                case "glacier":
-                    await OpenTransfersModalAsync("Glacier");
-                    break;
-                case "transfers":
-                    await OpenTransfersModalAsync("All");
-                    break;
+                switch (tag)
+                {
+                    case "search":
+                        NavigateToSearch();
+                        break;
+                    case "settings":
+                        NavigateToSettings();
+                        break;
+                    case "glacier":
+                        await OpenTransfersModalAsync("Glacier");
+                        break;
+                    case "transfers":
+                        await OpenTransfersModalAsync("All");
+                        break;
+                }
+
+                return;
             }
 
-            return;
+            if (args.InvokedItemContainer?.Tag is AwsProfileEntry profile)
+            {
+                if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
+                {
+                    ContentFrame.Navigate(typeof(BrowserPage));
+                }
+
+                await ViewModel.SwitchProfileAsync(profile);
+                return;
+            }
+
+            if (args.InvokedItemContainer?.Tag is S3BucketItem bucket)
+            {
+                if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
+                {
+                    ContentFrame.Navigate(typeof(BrowserPage));
+                }
+
+                await ViewModel.SelectBucketAsync(bucket, string.Empty);
+            }
         }
-
-        if (args.InvokedItemContainer?.Tag is AwsProfileEntry profile)
+        catch (Exception ex)
         {
-            await ViewModel.SwitchProfileAsync(profile);
-            if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
-            {
-                ContentFrame.Navigate(typeof(BrowserPage));
-            }
-            return;
-        }
-
-        if (args.InvokedItemContainer?.Tag is S3BucketItem bucket)
-        {
-            if (ContentFrame.CurrentSourcePageType != typeof(BrowserPage))
-            {
-                ContentFrame.Navigate(typeof(BrowserPage));
-            }
-            await ViewModel.SelectBucketAsync(bucket, string.Empty);
+            ViewModel.ErrorBannerMessage = $"Navigation error: {ex.Message}";
         }
     }
 
