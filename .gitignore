@@ -1,0 +1,73 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.vs/
+
+# Secrets & AWS
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+credentials
+aws-credentials*
+local.properties
+
+# Android / Gradle / Kotlin
+android/.gradle/
+android/build/
+android/*/build/
+android/captures/
+android/.cxx/
+android/.externalNativeBuild/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+
+# macOS / Xcode / Swift
+macos/.build/
+macos/.swiftpm/
+macos/DerivedData/
+macos/build/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Windows / .NET / WinUI 3
+windows/bin/
+windows/obj/
+windows/**/bin/
+windows/**/obj/
+windows/AppPackages/
+windows/BundleArtifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.cer
+*.pfx
+
+# Logs
+*.log
