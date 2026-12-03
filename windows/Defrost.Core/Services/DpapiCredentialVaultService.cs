@@ -57,7 +57,10 @@ public sealed class DpapiCredentialVaultService : ICredentialVaultService
                 SecretAccessKey = UnprotectString(stored.ProtectedSecretAccessKey),
                 SessionToken = UnprotectString(stored.ProtectedSessionToken),
                 CustomServiceUrl = stored.CustomServiceUrl ?? string.Empty,
-                PreferDarkTheme = stored.PreferDarkTheme
+                PreferDarkTheme = stored.PreferDarkTheme,
+                AutoCheckUpdates = stored.AutoCheckUpdates ?? true,
+                IncludePrereleases = stored.IncludePrereleases,
+                GitHubUpdateToken = UnprotectString(stored.ProtectedGitHubUpdateToken)
             };
         }
         catch
@@ -83,7 +86,10 @@ public sealed class DpapiCredentialVaultService : ICredentialVaultService
             ProtectedSecretAccessKey = ProtectString(config.SecretAccessKey),
             ProtectedSessionToken = ProtectString(config.SessionToken),
             CustomServiceUrl = config.CustomServiceUrl,
-            PreferDarkTheme = config.PreferDarkTheme
+            PreferDarkTheme = config.PreferDarkTheme,
+            AutoCheckUpdates = config.AutoCheckUpdates,
+            IncludePrereleases = config.IncludePrereleases,
+            ProtectedGitHubUpdateToken = ProtectString(config.GitHubUpdateToken)
         };
 
         var json = JsonSerializer.Serialize(dto, JsonOptions);
@@ -142,5 +148,8 @@ public sealed class DpapiCredentialVaultService : ICredentialVaultService
         public string? ProtectedSessionToken { get; set; }
         public string? CustomServiceUrl { get; set; }
         public bool PreferDarkTheme { get; set; }
+        public bool? AutoCheckUpdates { get; set; }
+        public bool IncludePrereleases { get; set; }
+        public string? ProtectedGitHubUpdateToken { get; set; }
     }
 }

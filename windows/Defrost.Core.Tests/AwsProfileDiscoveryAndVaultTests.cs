@@ -65,6 +65,7 @@ public sealed class AwsProfileDiscoveryAndVaultTests
             var vault = new DpapiCredentialVaultService(tempDir);
             const string dummySecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
             const string dummyKeyId = "AKIAIOSFODNN7EXAMPLE";
+            const string dummyGitHubToken = "github_pat_11EXAMPLETOKENVALUE";
 
             vault.Save(new AwsProfileConfig
             {
@@ -72,12 +73,16 @@ public sealed class AwsProfileDiscoveryAndVaultTests
                 Region = "eu-central-1",
                 AccessKeyId = dummyKeyId,
                 SecretAccessKey = dummySecret,
-                PreferDarkTheme = true
+                PreferDarkTheme = true,
+                AutoCheckUpdates = false,
+                IncludePrereleases = true,
+                GitHubUpdateToken = dummyGitHubToken
             });
 
             var rawOnDisk = File.ReadAllText(vault.SettingsFilePath);
             Assert.DoesNotContain(dummySecret, rawOnDisk, StringComparison.Ordinal);
             Assert.DoesNotContain(dummyKeyId, rawOnDisk, StringComparison.Ordinal);
+            Assert.DoesNotContain(dummyGitHubToken, rawOnDisk, StringComparison.Ordinal);
 
             var loaded = vault.Load();
             Assert.Equal(AwsAuthSource.ExplicitKeys, loaded.AuthSource);
@@ -85,6 +90,9 @@ public sealed class AwsProfileDiscoveryAndVaultTests
             Assert.Equal(dummyKeyId, loaded.AccessKeyId);
             Assert.Equal(dummySecret, loaded.SecretAccessKey);
             Assert.True(loaded.PreferDarkTheme);
+            Assert.False(loaded.AutoCheckUpdates);
+            Assert.True(loaded.IncludePrereleases);
+            Assert.Equal(dummyGitHubToken, loaded.GitHubUpdateToken);
         }
         finally
         {

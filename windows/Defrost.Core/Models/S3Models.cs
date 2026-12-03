@@ -118,6 +118,9 @@ public sealed class AwsProfileConfig
     public string SessionToken { get; set; } = string.Empty;
     public string CustomServiceUrl { get; set; } = string.Empty;
     public bool PreferDarkTheme { get; set; }
+    public bool AutoCheckUpdates { get; set; } = true;
+    public bool IncludePrereleases { get; set; }
+    public string GitHubUpdateToken { get; set; } = string.Empty;
 }
 
 public sealed record CredentialTestResult(

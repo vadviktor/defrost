@@ -156,6 +156,82 @@
                     </StackPanel>
                 </Grid>
             </Border>
+
+            <!-- Card 4: App Updates (Velopack / GitHub Releases) -->
+            <Border Style="{StaticResource DefrostCardBorderStyle}" Padding="16">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE895;" FontSize="15" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                                <TextBlock Text="App Updates (Velopack)" FontWeight="SemiBold" FontSize="14" />
+                            </StackPanel>
+                            <TextBlock Text="Automatic installs and delta updates from GitHub Releases (vadviktor/defrost)." FontSize="12" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                            <Border Background="{ThemeResource DefrostPrimarySoftBrush}" CornerRadius="4" Padding="8,3">
+                                <TextBlock Text="{x:Bind ViewModel.CurrentAppVersion, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" FontWeight="SemiBold" Foreground="{ThemeResource DefrostPrimaryBrush}" />
+                            </Border>
+                            <Border Background="{ThemeResource DefrostSurfaceMidBrush}" CornerRadius="4" Padding="8,3">
+                                <TextBlock Text="{x:Bind ViewModel.InstallModeLabel, Mode=OneWay}" Style="{StaticResource DefrostMonoTextStyle}" Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                        <CheckBox x:Name="AutoCheckUpdatesCheckBox" Content="Automatically check for updates on launch" />
+                        <CheckBox x:Name="IncludePrereleasesCheckBox" Content="Include pre-releases" />
+                    </StackPanel>
+
+                    <PasswordBox
+                        x:Name="GitHubUpdateTokenBox"
+                        Header="GitHub Access Token (Optional)"
+                        PlaceholderText="Optional — leave blank for public GitHub Releases (only needed for higher API rate limits)"
+                        PasswordRevealMode="Peek" />
+                    <TextBlock
+                        Text="Updates from public releases on vadviktor/defrost work automatically without a token. If provided, encrypted locally with Windows DPAPI."
+                        FontSize="11"
+                        Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}"
+                        TextWrapping="Wrap" />
+
+                    <ProgressBar
+                        Value="{x:Bind ViewModel.UpdateDownloadProgress, Mode=OneWay}"
+                        Minimum="0"
+                        Maximum="100"
+                        Visibility="{x:Bind ViewModel.IsDownloadingUpdate, Mode=OneWay}" />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingForUpdates, Mode=OneWay}" Width="16" Height="16" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}"
+                                Style="{StaticResource DefrostMonoTextStyle}"
+                                Foreground="{ThemeResource DefrostOnSurfaceMutedBrush}"
+                                TextWrapping="Wrap"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="Check for Updates" Click="OnCheckUpdatesClick" />
+                            <Button
+                                Content="Update &amp; Restart"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}"
+                                Click="OnInstallUpdateClick" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

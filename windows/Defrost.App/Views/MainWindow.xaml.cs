@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Sentry;
 using Windows.Graphics;
 using WinRT.Interop;
 
@@ -64,6 +65,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            SentrySdk.CaptureException(ex);
             ViewModel.ErrorBannerMessage = $"Startup error: {ex.Message}";
         }
     }
@@ -251,6 +253,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            SentrySdk.CaptureException(ex);
             ViewModel.ErrorBannerMessage = $"Navigation error: {ex.Message}";
         }
     }
@@ -285,6 +288,11 @@ public sealed partial class MainWindow : Window
     private void OnQuickSearchClick(object sender, RoutedEventArgs e) => NavigateToSearch();
 
     private void OnThemeToggleClick(object sender, RoutedEventArgs e) => ViewModel.ToggleTheme();
+
+    private async void OnInstallUpdateFromBannerClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.DownloadAndInstallUpdateAsync();
+    }
 
     private void OnCtrlFInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {

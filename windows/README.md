@@ -36,6 +36,27 @@ dotnet test Defrost.Core.Tests\Defrost.Core.Tests.csproj
 dotnet run --project Defrost.App\Defrost.App.csproj -p:Platform=x64
 ```
 
+## Local Releases & Auto-Updates (Velopack + GitHub Releases)
+
+Defrost uses **Velopack** (`1.2.161`) for installation and automatic delta updates hosted on GitHub Releases (`https://github.com/vadviktor/defrost`).
+
+### Building & Uploading a Release Locally
+
+1. Ensure you are authenticated with GitHub CLI (`gh auth status`) or set `$env:GITHUB_TOKEN`.
+2. Run the local release script from the repo root:
+   ```powershell
+   # Build, run unit tests, generate Velopack Setup + delta .nupkg, and publish to GitHub Releases
+   .\windows\scripts\release.ps1 -Version 0.1.0
+
+   # Or pack locally without uploading:
+   .\windows\scripts\release.ps1 -Version 0.1.0 -SkipUpload
+   ```
+3. Install using the generated `windows\releases\Defrost-win-Setup.exe` (or download it from GitHub Releases).
+
+### Automatic Updates
+
+Because `vadviktor/defrost` is a public repository, installed copies of Defrost check GitHub Releases automatically on launch with **no GitHub token required** and prompt with an **Update & Restart** banner whenever a newer version is published. (An optional GitHub token can still be saved in **Settings → App Updates (Velopack)** if you ever want higher GitHub API rate limits.)
+
 ## Design Reference
 
 See [`../docs/design-systems.md`](../docs/design-systems.md) and the WinUI 3 artboards in [Google Stitch](https://stitch.google.com/projects/17822217211794586306).

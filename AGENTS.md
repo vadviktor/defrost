@@ -59,6 +59,10 @@ Follow these domain invariants across all three clients:
    - **Never** hardcode or commit AWS access keys, secret keys, session tokens, or `~/.aws` files.
    - Desktop apps (macOS & Windows) should support named AWS CLI profiles (`~/.aws/config` and `~/.aws/credentials`), custom S3 endpoints/regions, and OS-native secret storage (macOS Keychain / Windows Credential Manager).
    - Android should store credentials exclusively in Android Keystore-backed encrypted storage and never log secret keys or session tokens.
+5. **Error Monitoring (Sentry):**
+   - All three platforms report errors and traces to the shared Sentry project `vadviktor-ri/defrost` (EU region — see [`docs/sentry.md`](docs/sentry.md) for SDK conventions).
+   - **Never** commit the Sentry DSN or Sentry auth tokens to source or docs; inject via `SENTRY_DSN` at runtime or local release build time.
+   - Always set `app.name = "Defrost"`, `app.platform` (`windows-winui3` / `android-compose` / `macos-swiftui`), `release`, `environment`, `sendDefaultPii = false`, and scrub AWS keys in `beforeSend`.
 
 ## Development & Verification Expectations
 

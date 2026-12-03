@@ -41,6 +41,9 @@ public sealed partial class SettingsPage : Page
         SessionTokenBox.Password = cfg.SessionToken;
         RegionComboBox.Text = string.IsNullOrWhiteSpace(cfg.Region) ? "us-west-2" : cfg.Region;
         CustomEndpointBox.Text = cfg.CustomServiceUrl;
+        AutoCheckUpdatesCheckBox.IsChecked = cfg.AutoCheckUpdates;
+        IncludePrereleasesCheckBox.IsChecked = cfg.IncludePrereleases;
+        GitHubUpdateTokenBox.Password = cfg.GitHubUpdateToken;
     }
 
     private void SyncAuthSourceUi()
@@ -83,8 +86,22 @@ public sealed partial class SettingsPage : Page
             SecretAccessKey = SecretKeyBox.Password,
             SessionToken = SessionTokenBox.Password,
             CustomServiceUrl = CustomEndpointBox.Text.Trim(),
-            PreferDarkTheme = ViewModel.IsDarkTheme
+            PreferDarkTheme = ViewModel.IsDarkTheme,
+            AutoCheckUpdates = AutoCheckUpdatesCheckBox.IsChecked ?? true,
+            IncludePrereleases = IncludePrereleasesCheckBox.IsChecked ?? false,
+            GitHubUpdateToken = GitHubUpdateTokenBox.Password.Trim()
         };
+    }
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        var candidate = BuildCandidateConfig();
+        await ViewModel.CheckForUpdatesAsync(silent: false, overrideConfig: candidate);
+    }
+
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.DownloadAndInstallUpdateAsync();
     }
 
     private async void OnTestCredentialsClick(object sender, RoutedEventArgs e)

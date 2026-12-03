@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Defrost.App.Services;
 using Defrost.Core.Models;
 using Defrost.Core.Services;
 using Microsoft.UI.Dispatching;
@@ -14,7 +15,9 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IS3ClientService _s3Service;
     private readonly LocalFileSystemService _localFs;
     private readonly FuzzySearchEngine _fuzzySearch;
+    private readonly AppUpdateService _updateService;
     private readonly List<S3ObjectItem> _indexedObjects = [];
+    private AppUpdateCheckResult? _pendingUpdateResult;
     private DispatcherQueue? _dispatcherQueue;
     private DispatcherQueueTimer? _glacierPollTimer;
 
@@ -165,6 +168,31 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial string CredentialStatusText { get; set; } = "Not tested yet";
 
+    // Velopack update state
+    [ObservableProperty]
+    public partial string CurrentAppVersion { get; set; } = "0.1.0";
+
+    [ObservableProperty]
+    public partial string InstallModeLabel { get; set; } = "Local Dev";
+
+    [ObservableProperty]
+    public partial bool IsUpdateAvailable { get; set; }
+
+    [ObservableProperty]
+    public partial string UpdateBannerMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string UpdateStatusText { get; set; } = "Updates are fetched from GitHub Releases (vadviktor/defrost).";
+
+    [ObservableProperty]
+    public partial bool IsCheckingForUpdates { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsDownloadingUpdate { get; set; }
+
+    [ObservableProperty]
+    public partial int UpdateDownloadProgress { get; set; }
+
     public event EventHandler<bool>? ThemeChanged;
 
     public MainViewModel(
@@ -173,7 +201,8 @@ public sealed partial class MainViewModel : ObservableObject
         ILocalIndexStoreService indexStore,
         IS3ClientService s3Service,
         LocalFileSystemService localFs,
-        FuzzySearchEngine fuzzySearch)
+        FuzzySearchEngine fuzzySearch,
+        AppUpdateService updateService)
     {
         _profileDiscovery = profileDiscovery;
         _vault = vault;
@@ -181,9 +210,12 @@ public sealed partial class MainViewModel : ObservableObject
         _s3Service = s3Service;
         _localFs = localFs;
         _fuzzySearch = fuzzySearch;
+        _updateService = updateService;
 
         Config = _vault.Load();
         IsDarkTheme = Config.PreferDarkTheme;
+        CurrentAppVersion = $"v{_updateService.GetCurrentVersion(Config)}";
+        InstallModeLabel = _updateService.IsInstalledViaVelopack(Config) ? "Velopack" : "Local Dev";
         UpdateActiveProfileBadge();
         ReloadDiscoveredProfiles();
         LocalDirectory = _localFs.GetDefaultDirectory();
@@ -218,6 +250,82 @@ public sealed partial class MainViewModel : ObservableObject
         await LoadLocalDirectoryAsync(LocalDirectory);
         await LoadBucketsAsync();
         await PollTrackedGlacierRestoresAsync();
+
+        if (Config.AutoCheckUpdates && _updateService.IsInstalledViaVelopack(Config))
+        {
+            _ = CheckForUpdatesAsync(silent: true);
+        }
+    }
+
+    public async Task CheckForUpdatesAsync(bool silent = false, AwsProfileConfig? overrideConfig = null)
+    {
+        if (IsCheckingForUpdates || IsDownloadingUpdate)
+        {
+            return;
+        }
+
+        IsCheckingForUpdates = true;
+        if (!silent)
+        {
+            UpdateStatusText = "Checking GitHub Releases for updates...";
+        }
+
+        try
+        {
+            var result = await _updateService.CheckForUpdatesAsync(overrideConfig ?? Config);
+            CurrentAppVersion = $"v{result.CurrentVersion}";
+            InstallModeLabel = result.IsInstalled ? "Velopack" : "Local Dev";
+            UpdateStatusText = result.StatusMessage;
+
+            if (result.IsUpdateAvailable)
+            {
+                _pendingUpdateResult = result;
+                IsUpdateAvailable = true;
+                UpdateBannerMessage = $"Defrost v{result.TargetVersion} is available (currently on v{result.CurrentVersion}).";
+            }
+            else if (!silent)
+            {
+                _pendingUpdateResult = null;
+                IsUpdateAvailable = false;
+                UpdateBannerMessage = string.Empty;
+            }
+        }
+        finally
+        {
+            IsCheckingForUpdates = false;
+        }
+    }
+
+    public async Task DownloadAndInstallUpdateAsync()
+    {
+        if (_pendingUpdateResult is null || IsDownloadingUpdate)
+        {
+            return;
+        }
+
+        IsDownloadingUpdate = true;
+        UpdateDownloadProgress = 0;
+        UpdateStatusText = $"Downloading Defrost v{_pendingUpdateResult.TargetVersion}...";
+        UpdateBannerMessage = $"Downloading Defrost v{_pendingUpdateResult.TargetVersion} (0%)...";
+
+        try
+        {
+            await _updateService.DownloadAndRestartAsync(_pendingUpdateResult, pct =>
+            {
+                EnqueueUi(() =>
+                {
+                    UpdateDownloadProgress = pct;
+                    UpdateStatusText = $"Downloading Defrost v{_pendingUpdateResult.TargetVersion} ({pct}%)...";
+                    UpdateBannerMessage = $"Downloading Defrost v{_pendingUpdateResult.TargetVersion} ({pct}%)...";
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = $"Failed to download or apply update: {ex.Message}";
+            UpdateBannerMessage = $"Update failed: {ex.Message}";
+            IsDownloadingUpdate = false;
+        }
     }
 
     public void HydrateFromLocalCache()

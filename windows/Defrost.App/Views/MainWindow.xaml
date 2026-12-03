@@ -103,7 +103,30 @@
                 </StackPanel>
             </NavigationView.PaneFooter>
 
-            <Frame x:Name="ContentFrame" />
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <InfoBar
+                    x:Name="UpdateInfoBar"
+                    Severity="Informational"
+                    IsOpen="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}"
+                    Title="Update Available"
+                    Message="{x:Bind ViewModel.UpdateBannerMessage, Mode=OneWay}"
+                    Margin="20,10,20,0"
+                    IsClosable="True">
+                    <InfoBar.ActionButton>
+                        <Button
+                            Content="Update &amp; Restart"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="OnInstallUpdateFromBannerClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <Frame Grid.Row="1" x:Name="ContentFrame" />
+            </Grid>
         </NavigationView>
     </Grid>
 </Window>

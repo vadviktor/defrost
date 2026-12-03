@@ -19,7 +19,8 @@ defrost/
 ├── macos/                 # Swift + SwiftUI (macOS Tahoe Liquid Glass) + aws-sdk-swift
 ├── windows/               # C# + WinUI 3 (Fluent 2 / Mica) + AWSSDK.S3
 ├── docs/
-│   └── design-systems.md  # Design tokens, color palettes, and Stitch artboard catalog
+│   ├── design-systems.md  # Design tokens, color palettes, and Stitch artboard catalog
+│   └── sentry.md          # Shared Sentry error monitoring project & multi-platform SDK conventions
 ├── AGENTS.md              # Instructions & conventions for AI coding agents
 └── README.md
 ```
@@ -67,4 +68,4 @@ adb devices
 
 ## License
 
-Private repository — all rights reserved.
+All rights reserved.
