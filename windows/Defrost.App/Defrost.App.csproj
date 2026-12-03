@@ -16,8 +16,13 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(SentryDsn)' != ''">
-    <AssemblyMetadata Include="SentryDsn" Value="$(SentryDsn)" />
+  <PropertyGroup>
+    <ResolvedSentryDsn Condition="'$(SentryDsn)' != '' and !$(SentryDsn.StartsWith('op://'))">$(SentryDsn)</ResolvedSentryDsn>
+    <ResolvedSentryDsn Condition="'$(ResolvedSentryDsn)' == '' and '$(SENTRY_DSN)' != '' and !$(SENTRY_DSN.StartsWith('op://'))">$(SENTRY_DSN)</ResolvedSentryDsn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ResolvedSentryDsn)' != ''">
+    <AssemblyMetadata Include="SentryDsn" Value="$(ResolvedSentryDsn)" />
   </ItemGroup>
 
   <ItemGroup>

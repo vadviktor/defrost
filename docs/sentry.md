@@ -7,7 +7,7 @@ All Defrost clients (**Windows 11**, **Android**, and **macOS**) report crashes,
 - **Organization:** `vadviktor-ri` (`https://vadviktor-ri.sentry.io`)
 - **Region:** EU (`https://de.sentry.io`)
 - **Project:** `defrost`
-- **DSN Configuration:** **Never commit the Sentry DSN to this repository.** Provide it at runtime or local release build time via the `SENTRY_DSN` environment variable (or `-SentryDsn` in `windows/scripts/release.ps1`). When `SENTRY_DSN` is unset, Sentry initialization is skipped cleanly.
+- **DSN Configuration:** **Never commit the Sentry DSN to this repository.** During local release builds, `windows/scripts/release.ps1` automatically resolves `op://Projects/Defrost/SENTRY DSN` into the `dotnet publish` environment via 1Password CLI (`op run`), or uses `SENTRY_DSN` if already set. When unset, Sentry initialization is skipped cleanly.
 
 ## Shared Tagging & Privacy Conventions
 
@@ -32,7 +32,12 @@ Every platform client MUST configure:
 - Package: `Sentry` (`7.1.0`) in [`windows/Defrost.App/Defrost.App.csproj`](../windows/Defrost.App/Defrost.App.csproj)
 - Initialized in `App()` constructor in [`windows/Defrost.App/App.xaml.cs`](../windows/Defrost.App/App.xaml.cs) using `SENTRY_DSN` (runtime environment variable or build-time `AssemblyMetadata("SentryDsn")` injected via `-p:SentryDsn=...` during local releases).
 - Uses `IsGlobalModeEnabled = true`, `AutoSessionTracking = true`, `DisableWinUiUnhandledExceptionIntegration()`, and explicit `[SecurityCritical]` `Application.UnhandledException` capture + flush.
-- Local release builds: set `$env:SENTRY_DSN` before running `.\windows\scripts\release.ps1` (or pass `-SentryDsn`).
+- Local release builds: install [1Password CLI (`op`)](https://developer.1password.com/docs/cli/get-started/) and enable 1Password desktop app integration. Running `.\windows\scripts\release.ps1` automatically runs `op run -- dotnet publish ...` with `SENTRY_DSN="op://Projects/Defrost/SENTRY DSN"` so the DSN is resolved in memory, masked in logs, and embedded into the binary without ever touching disk or command-line arguments.
+- Ad-hoc local dev run with Sentry enabled:
+  ```powershell
+  $env:SENTRY_DSN = "op://Projects/Defrost/SENTRY DSN"
+  op run -- dotnet run --project windows\Defrost.App\Defrost.App.csproj -p:Platform=x64
+  ```
 
 ### Android (Planned)
 - Dependency: `io.sentry:sentry-android` + `io.sentry.android.gradle` plugin (for automatic ProGuard/R8 mapping upload)

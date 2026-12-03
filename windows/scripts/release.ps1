@@ -20,6 +20,8 @@ param(
     [string]$RepoUrl = 'https://github.com/vadviktor/defrost',
     [string]$ReleaseNotes,
     [string]$SentryDsn = $env:SENTRY_DSN,
+    [string]$SentryOpRef = 'op://Projects/Defrost/SENTRY DSN',
+    [switch]$SkipSentry,
     [switch]$SkipUpload,
     [switch]$Draft,
     [switch]$Prerelease
@@ -96,11 +98,35 @@ try {
         '-p:PublishSingleFile=false',
         '-o', $publishDir
     )
-    if (-not [string]::IsNullOrWhiteSpace($SentryDsn)) {
-        $publishArgs += "-p:SentryDsn=$SentryDsn"
-        Write-Host "    Embedding build-time Sentry DSN from SENTRY_DSN / -SentryDsn." -ForegroundColor DarkGray
+
+    $prevSentryEnv = $env:SENTRY_DSN
+    try {
+        if ($SkipSentry) {
+            $env:SENTRY_DSN = $null
+            Write-Host "    Skipping Sentry DSN embedding (-SkipSentry)." -ForegroundColor DarkGray
+            & dotnet @publishArgs
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($SentryDsn) -and -not $SentryDsn.StartsWith('op://')) {
+            # Pass via child environment (not CLI args) so the DSN never appears in process args
+            $env:SENTRY_DSN = $SentryDsn
+            Write-Host "    Embedding build-time Sentry DSN from SENTRY_DSN / -SentryDsn." -ForegroundColor DarkGray
+            & dotnet @publishArgs
+        }
+        elseif (Get-Command op -ErrorAction SilentlyContinue) {
+            # Resolve secret directly into dotnet publish's environment via 1Password CLI (`op run`)
+            $env:SENTRY_DSN = $SentryOpRef
+            Write-Host "    Resolving Sentry DSN at build time via 1Password CLI ($SentryOpRef)..." -ForegroundColor DarkGray
+            & op run -- dotnet @publishArgs
+        }
+        else {
+            $env:SENTRY_DSN = $null
+            Write-Host "    WARNING: 1Password CLI ('op') not found and SENTRY_DSN is unset; building without Sentry DSN." -ForegroundColor DarkYellow
+            & dotnet @publishArgs
+        }
     }
-    & dotnet @publishArgs
+    finally {
+        $env:SENTRY_DSN = $prevSentryEnv
+    }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
 
     # 5. Pack with Velopack (creates Defrost-win-Setup.exe, full/delta .nupkg, releases.win.json)
