@@ -130,6 +130,26 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
 
+    # Verify compiled WinUI 3 XAML (.xbf) and resource index (.pri) files are present in publish output
+    $requiredPublishFiles = @(
+        'Defrost.exe',
+        'App.xbf',
+        'Views\MainWindow.xbf',
+        'Themes\DefrostTheme.xbf',
+        'Assets\Defrost.ico',
+        'Assets\DefrostIcon.png'
+    )
+    foreach ($rel in $requiredPublishFiles) {
+        $full = Join-Path $publishDir $rel
+        if (-not (Test-Path $full)) {
+            throw "Missing required WinUI 3 asset in publish output: $rel ($full)"
+        }
+    }
+    $priFiles = Get-ChildItem -Path $publishDir -Filter '*.pri' -ErrorAction SilentlyContinue
+    if (-not ($priFiles | Where-Object { $_.Name -in @('resources.pri', 'Defrost.pri') })) {
+        throw "Missing app PRI resource index (resources.pri / Defrost.pri) in $publishDir"
+    }
+
     # 5. Pack with Velopack (creates Defrost-win-Setup.exe, full/delta .nupkg, releases.win.json)
     Write-Host "[5/5] Packing Velopack release..." -ForegroundColor Yellow
     $packArgs = @(
