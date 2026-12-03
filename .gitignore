@@ -42,6 +42,8 @@ macos/.build/
 macos/.swiftpm/
 macos/DerivedData/
 macos/build/
+macos/releases/
+macos/Local.xcconfig
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 *.xcuserstate
@@ -50,6 +52,7 @@ macos/build/
 *.ipa
 *.dSYM.zip
 *.dSYM
+*.dmg
 
 # Windows / .NET / WinUI 3
 windows/bin/

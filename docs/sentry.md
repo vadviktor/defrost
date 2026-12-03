@@ -43,6 +43,7 @@ Every platform client MUST configure:
 - Dependency: `io.sentry:sentry-android` + `io.sentry.android.gradle` plugin (for automatic ProGuard/R8 mapping upload)
 - Read DSN from `local.properties` / `SENTRY_DSN` environment variable into `BuildConfig` (never committed), set `app.platform = "android-compose"`, `sendDefaultPii = false`, and scrub AWS keys in `beforeSend`.
 
-### macOS (Planned)
-- Dependency: `sentry-cocoa` via Swift Package Manager (`Sentry`)
-- Inject DSN via local `.xcconfig` (gitignored) or `SENTRY_DSN` environment variable, set `app.platform = "macos-swiftui"`, `sendDefaultPii = false`, and upload `.dSYM` bundles on release builds.
+### macOS (Implemented)
+- Dependency: `sentry-cocoa` (`8.40.0+`) via Swift Package Manager (`Sentry`) in [`macos/project.yml`](../macos/project.yml)
+- Initialized in [`macos/Defrost/Services/SentrySetup.swift`](../macos/Defrost/Services/SentrySetup.swift) via `SENTRY_DSN` environment variable or build-time `Info.plist` key `SentryDSN` injected locally by [`macos/scripts/release.py`](../macos/scripts/release.py) via the 1Password Python SDK (`onepassword-sdk` `DesktopAuth` into a temporary `chmod 600` `.xcconfig`).
+- Sets `app.name = "Defrost"`, `app.platform = "macos-swiftui"`, `release = "defrost-macos@<version>"`, `sendDefaultPii = false`, and scrubs AWS access key patterns (`AKIA...` / `ASIA...`) via `SentryScrubber` in `beforeSend`.
