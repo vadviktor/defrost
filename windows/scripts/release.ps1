@@ -70,6 +70,7 @@ try {
         if ($token) { $token = $token.Trim() }
     }
 
+    if (Test-Path $releasesDir) { Remove-Item -Recurse -Force $releasesDir }
     New-Item -ItemType Directory -Force -Path $releasesDir | Out-Null
 
     # 3. Download previous release into releasesDir so Velopack generates compact delta patches
